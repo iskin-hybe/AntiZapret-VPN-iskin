@@ -22,7 +22,7 @@ _Выжимка из чата проекта (2026-01-01 — 2026-11-05). Акт
 
 ## Выбор резолверов
 
-- **Текущее меню `ANTIZAPRET_DNS`** (setup.sh): 1 MSK-IX+NSDI (+BI.ZONE, TransTeleCom, Cloudflare, Quad9, ControlD, UltraDNS) — по умолчанию; 2 Cloudflare+Quad9 (+ControlD, UltraDNS); 3 Yandex\*; 4 Google\*; 5 AdGuard\*; 6 Comss\*\*; 7 GeoHide\*\*. Звёздочка — с EDNS Client Subnet, две — с проксированием, скрывают IP сервера. Для полного VPN (`VPN_DNS`): 1 — свой резолвер, как у АЗ; 2 — Cloudflare/свой DNS. 11.08 апстримов стало 8 вместо 4 [АВТОР] (#91624).
+- **Текущее меню `ANTIZAPRET_DNS`** (setup.sh): 1 MSK-IX+NSDI (+BI.ZONE, TransTeleCom, Cloudflare, Quad9, ControlD, UltraDNS) — по умолчанию; 2 Cloudflare+Quad9 (+ControlD, UltraDNS); 3 Yandex\*; 4 Google\*; 5 AdGuard\*; 6 GeoHide\*\* (Comss убран 09.11, до этого был 6, а GeoHide — 7; по коду форка). Звёздочка — с EDNS Client Subnet, две — с проксированием, скрывают IP сервера. Для полного VPN (`VPN_DNS`): 1 — свой резолвер, как у АЗ; 2 — Cloudflare/свой DNS. 11.08 апстримов стало 8 вместо 4 [АВТОР] (#91624).
 - **Для АЗ нужны RU-резолверы** или ECS с российским IP, иначе RU-сайты получают неверные IP [АВТОР] (#84326). Cloudflare и Quad9 в 01.26 выбрали потому, что они не передают IP клиента (Google и Яндекс передают). Из-за этого tmdb отдавал 127.0.0.1 «российским» клиентам [АВТОР] (#61770, #61786).
 - С московского сервера ответы обычных DNS подменяются [АВТОР] (#97146).
 - **DNS с проксированием (Comss, GeoHide)** нужны, если Google определяет IP сервера как РФ: для Gemini, AI Studio и т. п. Если VPS числится в РФ, других решений нет [АВТОР] (#68395, #66466).
