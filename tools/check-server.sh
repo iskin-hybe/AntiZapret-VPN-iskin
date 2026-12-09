@@ -132,12 +132,20 @@ for f in $FILES; do
 	name="${f#setup/}"
 	curl -fsSL --max-time 30 "$FORK/$f" -o "$TMP/fork" 2>/dev/null || rm -f "$TMP/fork"
 	curl -fsSL --max-time 30 "$UPSTREAM/$f" -o "$TMP/up" 2>/dev/null || rm -f "$TMP/up"
+	rm -f "$TMP/local"
+	[[ -f "$local_path" ]] && cp "$local_path" "$TMP/local"
+	# Шифры в конфигах OpenVPN переписывает openvpn-dco.sh при включении DCO — это не ручная правка
+	if [[ "$f" == setup/etc/openvpn/server/*.conf ]]; then
+		for c in "$TMP/local" "$TMP/fork" "$TMP/up"; do
+			[[ -f "$c" ]] && sed -i '/^data-ciphers\|^disable-dco/d' "$c"
+		done
+	fi
 	if [[ ! -f "$local_path" ]]; then
 		state='нет на сервере'
-	elif [[ -f "$TMP/fork" ]] && cmp -s "$local_path" "$TMP/fork"; then
+	elif [[ -f "$TMP/fork" ]] && cmp -s "$TMP/local" "$TMP/fork"; then
 		state='форк'
-		[[ -f "$TMP/up" ]] && cmp -s "$local_path" "$TMP/up" && state='форк = автор'
-	elif [[ -f "$TMP/up" ]] && cmp -s "$local_path" "$TMP/up"; then
+		[[ -f "$TMP/up" ]] && cmp -s "$TMP/local" "$TMP/up" && state='форк = автор'
+	elif [[ -f "$TMP/up" ]] && cmp -s "$TMP/local" "$TMP/up"; then
 		state='автор'
 	else
 		state='свой'
@@ -149,7 +157,7 @@ for f in $FILES; do
 	printf '%-58s %-14s%s\n' "$name" "$state" "$extra"
 	# Для скриптов и конфигов с отличием от форка показываем короткий diff
 	if [[ "$state" == 'свой' && -f "$TMP/fork" && "$f" != *download/* ]]; then
-		diff -u "$TMP/fork" "$local_path" | sed -n '3,$p' | grep -E '^[-+]' | head -n 12 | sed 's/^/      /'
+		diff -u "$TMP/fork" "$TMP/local" | sed -n '3,$p' | grep -E '^[-+]' | head -n 12 | sed 's/^/      /'
 	fi
 done
 
