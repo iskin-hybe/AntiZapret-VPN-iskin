@@ -6,20 +6,25 @@ shopt -s nullglob
 # Обработка ошибок
 handle_error() {
 	echo "$(lsb_release -ds) $(uname -r) $(date --iso-8601=seconds)"
-	echo -e "\e[1;31mError at line $1: $2\e[0m"
+	echo -e "\e[1;31mError at line $2: $3 (exit code $1)\e[0m"
 	exit 1
 }
-trap 'handle_error $LINENO "$BASH_COMMAND"' ERR
+trap 'handle_error $? $LINENO "$BASH_COMMAND"' ERR
 
-if [[ -n "$1" && "$1" != 'ip' && "$1" != 'ips' && "$1" != 'host' && "$1" != 'hosts' && "$1" != 'noclear' && "$1" != 'noclean' ]]; then
-	echo "Ignored invalid parameter: $1"
-	set --
-fi
+DO_IP= DO_HOST=
+for arg; do
+	case "$arg" in
+		ip|ips) DO_IP=1 ;;
+		host|hosts) DO_HOST=1 ;;
+		*) echo "Ignored invalid parameter: $arg" ;;
+	esac
+done
+[[ -z "$DO_IP$DO_HOST" ]] && DO_IP=1 DO_HOST=1
 
 echo 'Parse AntiZapret VPN files:'
 
 cd /root/antizapret
-rm -rf temp result
+rm -rf temp
 mkdir -p temp result
 source setup
 
@@ -27,7 +32,7 @@ for file in config/*.txt; do
 	sed -i -e '$a\' "$file"
 done
 
-if [[ -z "$1" || "$1" == 'ip' || "$1" == 'ips' || "$1" == 'noclear' || "$1" == 'noclean' ]]; then
+if [[ -n "$DO_IP" ]]; then
 	echo 'IPs...'
 
 	# Обрабатываем конфигурационные файлы
@@ -43,7 +48,7 @@ if [[ -z "$1" || "$1" == 'ip' || "$1" == 'ips' || "$1" == 'noclear' || "$1" == '
 	# Выводим результат
 	echo "$(wc -l < result/route-ips.txt) - route-ips.txt"
 
-	# Обрабатываем список запрещенных сетей для форвардинга
+	# Обрабатываем список запрещенных сетей для маршрутизации
 	sed -E 's/[\r[:space:]]+//g; /^[[:punct:]]/d; /^$/d' config/*drop-ips.txt | sort -u \
 	| awk -F'[/.]' 'NF==5 && $1>=0 && $1<=255 && $2>=0 && $2<=255 && $3>=0 && $3<=255 && $4>=0 && $4<=255 && $5>=1 && $5<=32 {print}' > result/drop-ips.txt
 
@@ -59,7 +64,7 @@ if [[ -z "$1" || "$1" == 'ip' || "$1" == 'ips' || "$1" == 'noclear' || "$1" == '
 		done < result/drop-ips.txt
 	} | ipset restore
 
-	# Обрабатываем список IP-источников, которым запрещены входящие подключения к серверу (INPUT)
+	# Обрабатываем список запрещенных сетей для входящих подключений
 	sed -E 's/[\r[:space:]]+//g; /^[[:punct:]]/d; /^$/d' config/*deny-ips.txt | sort -u \
 	| awk -F'[/.]' 'NF==5 && $1>=0 && $1<=255 && $2>=0 && $2<=255 && $3>=0 && $3<=255 && $4>=0 && $4<=255 && $5>=1 && $5<=32 {print}' > result/deny-ips.txt
 
@@ -142,7 +147,7 @@ if [[ -z "$1" || "$1" == 'ip' || "$1" == 'ips' || "$1" == 'noclear' || "$1" == '
 	fi
 fi
 
-if [[ -z "$1" || "$1" == 'host' || "$1" == 'hosts' || "$1" == 'noclear' || "$1" == 'noclean' ]]; then
+if [[ -n "$DO_HOST" ]]; then
 	echo 'Hosts...'
 
 	# Обрабатываем список с рекламными доменами для блокировки
@@ -214,24 +219,28 @@ if [[ -z "$1" || "$1" == 'host' || "$1" == 'hosts' || "$1" == 'noclear' || "$1" 
 	# Обрабатываем конфигурационные файлы
 	sed -E 's/[\r[:space:]]+//g; /^\.$/!{/^[[:punct:]]/d;}; /^$/d; s/[]_~:/?#\[@!$&'\''()*+,;=].*//; s/.*/\L&/' download/*include-hosts.txt config/*include-hosts.txt > temp/include-hosts.txt
 	sed -E 's/[\r[:space:]]+//g; /^[[:punct:]]/d; /^$/d; s/[]_~:/?#\[@!$&'\''()*+,;=].*//; s/.*/\L&/' download/*exclude-hosts.txt config/*exclude-hosts.txt | sort -u > temp/exclude-hosts.txt
+	# Добавляем доменные имена сервера в исключения
+	[[ -n "$OPENVPN_HOST" ]] && echo "${OPENVPN_HOST,,}" >> temp/exclude-hosts.txt
+	[[ -n "$WIREGUARD_HOST" ]] && echo "${WIREGUARD_HOST,,}" >> temp/exclude-hosts.txt
+	sort -u temp/exclude-hosts.txt -o temp/exclude-hosts.txt
 	sed -E 's/[\r[:space:]]+//g; /^[[:punct:]]/d; /^$/d; s/[]_~:/?#\[@!$&'\''()*+,;=].*//; s/.*/\L&/' download/*remove-hosts.txt config/*remove-hosts.txt | sort -u > temp/remove-hosts.txt
 	sed -E 's/[\r[:space:]]+//g; /^\.$/!{/^[[:punct:]]/d;}; /^$/d; s/[]_~:/?#\[@!$&'\''()*+,;=].*//; s/.*/\L&/' download/*include-warp-hosts.txt config/*include-warp-hosts.txt | sort -u > result/include-warp-hosts.txt
 	sed -E 's/[\r[:space:]]+//g; /^[[:punct:]]/d; /^$/d; s/[]_~:/?#\[@!$&'\''()*+,;=].*//; s/.*/\L&/' config/*exclude-warp-hosts.txt | sort -u > result/exclude-warp-hosts.txt
 
-	# Обрабатываем список заблокированных ресурсов
+	# Обрабатываем список заблокированных доменов
 	# Удаляем лишнее и преобразуем доменные имена содержащие международные символы в формат Punycode
 	[[ -n "$(compgen -G 'download/*domain.txt')" ]] && \
 	sed -n 's/^[[:punct:]]\+//; s/[[:punct:]]\+$//; /\./{s/.*/\L&/; /^[а-яa-z0-9.-]\+$/{/[^.]\{64\}/!p}}' download/*domain.txt \
 	| CHARSET=UTF-8 idn --no-tld >> temp/include-hosts.txt
 
-	# Удаляем домены казино и букмекеров
+	# Удаляем спам домены
 	if [[ "$CLEAR_HOSTS" == 'y' ]]; then
-		grep -Evi '[ck]a+[szc3]+[iley1]+n+[0-9o]|[vw][uy]+[l1]+[kc]a+n|[vw]a+[vw]+a+d+a|x-*bet|most-*bet|leon-*bet|rio-*bet|mel-*bet|ramen-*bet|marathon-*bet|max-*bet|bet-*win|gg-*bet|spin-*bet|banzai-*bet|1iks-*bet|x-*slot|sloto-*zal|max-*slot|bk-*leon|gold-*fishka|play-*fortuna|dragon-*money|poker-*dom|1-*win|crypto-*bos|free-*spin|fair-*spin|no-*deposit|igrovye|avtomaty|bookmaker|zerkalo|slottica|sykaaa|admiral-*x|x-*admiral|pinup-*bet|pari-*match|betting|partypoker|jackpot|bonus|azino[0-9-]|888-*starz|zooma[0-9-]|zenit-*bet|eldorado|slots|vodka|newretro|platinum|igrat|flagman|arkada|vpn|proxy' temp/include-hosts.txt | sort -u > temp/include-hosts2.txt
+		grep -Evi '[ck]a+[szc3]+[iley1]+n+[0-9o]|[vw][uy]+[l1]+[kc]a+n|[vw]a+[vw]+a+d+a|x-*bet|most-*bet|leon-*bet|rio-*bet|mel-*bet|ramen-*bet|marathon-*bet|max-*bet|bet-*win|gg-*bet|spin-*bet|banzai-*bet|1iks-*bet|x-*slot|sloto-*zal|max-*slot|bk-*leon|gold-*fishka|play-*fortuna|dragon-*money|poker-*dom|1-*win|crypto-*bos|free-*spin|fair-*spin|no-*deposit|igrovye|avtomaty|bookmaker|slottica|sykaaa|admiral-*x|x-*admiral|pin-*up|pari-*match|betting|partypoker|jackpot|bonus|azino[0-9-]|888-*starz|zooma[0-9-]|zenit-*bet|eldorado|slots|vodka|new-?retro|platinum|igrat|flagman|arkada|vpn|proxy|diplom|attestat|kupit|pra[vw]a|svidetelstv[ao]|armada|spra[vw]k[ai]|black-*sprut|zooma|^1[^0-9]{5}\.' temp/include-hosts.txt | sort -u > temp/include-hosts2.txt
 	else
 		sort -u temp/include-hosts.txt > temp/include-hosts2.txt
 	fi
 
-	# Удаляем не существующие домены
+	# Удаляем лишние домены
 	comm -13 temp/remove-hosts.txt temp/include-hosts2.txt > temp/include-hosts3.txt
 	comm -13 temp/remove-hosts.txt temp/exclude-hosts.txt > result/exclude-hosts.txt
 
@@ -319,8 +328,8 @@ if [[ -z "$1" || "$1" == 'host' || "$1" == 'hosts' || "$1" == 'noclear' || "$1" 
 		sleep 5
 	fi
 
-	# Очищаем кэш Knot Resolver
-	if [[ "$1" != 'noclear' && "$1" != 'noclean' ]]; then
+	# Очищаем кэш Knot Resolver если аптайм сервера больше 60 секунд
+	if [[ "$CLEAR_DNS_CACHE" == 'y' && $(cut -d. -f1 /proc/uptime) -gt 60 ]]; then
 		count="$(echo 'cache.clear()' | socat - /run/knot-resolver/control/1 | grep -oE '[0-9]+' || echo 0)"
 		echo "AntiZapret DNS cache cleared: $count entries"
 		count="$(echo 'cache.clear()' | socat - /run/knot-resolver/control/2 | grep -oE '[0-9]+' || echo 0)"
@@ -330,7 +339,8 @@ if [[ -z "$1" || "$1" == 'host' || "$1" == 'hosts' || "$1" == 'noclear' || "$1" 
 	fi
 fi
 
-if [[ "$RECONNECT_WARP" == 'y' ]]; then
+# Переподключим WARP если аптайм сервера больше 60 секунд
+if [[ "$RECONNECT_WARP" == 'y' && $(cut -d. -f1 /proc/uptime) -gt 60 ]]; then
 	# WARP AntiZapret
 	ANTIZAPRET_WARP_INTERFACE=warp-antizapret
 	ANTIZAPRET_WARP_PATH="/etc/wireguard/$ANTIZAPRET_WARP_INTERFACE.conf"

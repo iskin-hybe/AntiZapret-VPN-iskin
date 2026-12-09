@@ -10,10 +10,10 @@ export LC_ALL=C
 
 handle_error() {
 	echo "$(lsb_release -ds) $(uname -r) $(date --iso-8601=seconds)"
-	echo -e "\e[1;31mError at line $1: $2\e[0m"
+	echo -e "\e[1;31mError at line $2: $3 (exit code $1)\e[0m"
 	exit 1
 }
-trap 'handle_error $LINENO "$BASH_COMMAND"' ERR
+trap 'handle_error $? $LINENO "$BASH_COMMAND"' ERR
 
 if [[ "$1" =~ ^[1-4]$ ]]; then
 	ALGORITHM="$1"
@@ -35,8 +35,10 @@ if [[ "$ALGORITHM" == '1' ]]; then
 	if [[ -d /usr/local/src/openvpn ]]; then
 		make -C /usr/local/src/openvpn uninstall || true
 		rm -rf /usr/local/src/openvpn
+		dpkg --configure -a --force-confdef --force-confold
 		apt-get update
-		apt-get dist-upgrade -y --fix-missing
+		apt-get install -f -y
+		apt-get dist-upgrade -y --fix-missing -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
 		apt-get install -y openvpn
 		apt-get autoremove --purge -y
 		apt-get clean
@@ -59,10 +61,14 @@ else
 	PATCH_MODE='		_Bool error_free = 1;'
 fi
 
-make -C /usr/local/src/openvpn uninstall || true
-rm -rf /usr/local/src/openvpn
+if [[ -d /usr/local/src/openvpn ]]; then
+	make -C /usr/local/src/openvpn uninstall || true
+	rm -rf /usr/local/src/openvpn
+fi
+dpkg --configure -a --force-confdef --force-confold
 apt-get update
-apt-get dist-upgrade -y --fix-missing
+apt-get install -f -y
+apt-get dist-upgrade -y --fix-missing -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
 apt-get install -y openvpn curl tar build-essential pkg-config libssl-dev libsystemd-dev libnl-genl-3-dev libcap-ng-dev
 apt-get autoremove --purge -y
 apt-get clean
@@ -72,6 +78,12 @@ curl -fL --connect-timeout 30 https://build.openvpn.net/downloads/releases/openv
 tar --strip-components=1 -xvzf /usr/local/src/openvpn.tar.gz -C /usr/local/src/openvpn
 rm -f /usr/local/src/openvpn.tar.gz
 
+# Добавляем crypto.h для prng_bytes()
+sed -i '/#include "socket_util.h"/a\
+#include "crypto.h"
+' /usr/local/src/openvpn/src/openvpn/socket.h
+
+# UDP
 sed -i '/link_socket_write_udp(struct link_socket \*sock/,/^$/c\
 link_socket_write_udp(struct link_socket *sock,\
 					struct buffer *buf,\
@@ -92,34 +104,26 @@ link_socket_write_udp(struct link_socket *sock,\
 				return buffer_sent;\
 		}\
 		int buffer_len = BLEN(buf);\
-		for (int i = 0; i < 3; i++) {\
-			int data_len = (int)(random() % 81 + buffer_len);\
+		int write_num = 150 + (int)(random() % 51);\
+		for (int i = 0; i < write_num; i++) {\
+			int data_len = (int)(random() % 100 + buffer_len + 1);\
 			uint8_t data[data_len];\
 			if (error_free) {\
 				memcpy(data, BPTR(buf), buffer_len);\
 				data[0] = (uint8_t)40;\
-				for (int k = buffer_len; k < data_len; k++) {\
-					data[k] = (uint8_t)(random() % 256);\
-				}\
+				prng_bytes(data + buffer_len, data_len - buffer_len);\
 			} else {\
-				uint8_t first_byte;\
-				do {\
-					first_byte = (uint8_t)(random() % 256);\
-				} while ((first_byte >> 3) >= 1 && (first_byte >> 3) <= 11);\
-				data[0] = first_byte;\
-				for (int k = 1; k < data_len; k++) {\
-					data[k] = (uint8_t)(random() % 256);\
-				}\
+				prng_bytes(data, data_len);\
+				if ((data[0] >> 3) >= 1 && (data[0] >> 3) <= 11)\
+					data[0] = (uint8_t)(data[0] & 0x07);\
 			}\
 			struct buffer data_buffer = alloc_buf(data_len);\
 			buf_write(&data_buffer, data, data_len);\
-			for (int j = 0; j < 50; j++) {\
 #ifdef _WIN32\
-				(void)link_socket_write_win32(sock, &data_buffer, to);\
+			(void)link_socket_write_win32(sock, &data_buffer, to);\
 #else\
-				(void)link_socket_write_udp_posix(sock, &data_buffer, to);\
+			(void)link_socket_write_udp_posix(sock, &data_buffer, to);\
 #endif\
-			}\
 			free_buf(&data_buffer);\
 		}\
 		if (error_free)\

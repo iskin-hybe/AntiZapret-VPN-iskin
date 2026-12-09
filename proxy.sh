@@ -1,4 +1,16 @@
 #!/bin/bash
+export DEBIAN_FRONTEND=noninteractive
+
+# Завершим выполнение скрипта при ошибке
+set -e
+
+# Обработка ошибок
+handle_error() {
+	echo "$(lsb_release -ds) $(uname -r) $(date --iso-8601=seconds)"
+	echo -e "\e[1;31mError at line $2: $3 (exit code $1)\e[0m"
+	exit 1
+}
+trap 'handle_error $? $LINENO "$BASH_COMMAND"' ERR
 
 # Проверка необходимости перезагрузить
 if [[ -f /var/run/reboot-required ]] || pidof apt apt-get dpkg unattended-upgrades &>/dev/null; then
@@ -7,11 +19,11 @@ if [[ -f /var/run/reboot-required ]] || pidof apt apt-get dpkg unattended-upgrad
 fi
 
 # Остановим фоновые обновления системы
-systemctl stop apt-daily.timer 2>/dev/null
-systemctl stop apt-daily-upgrade.timer 2>/dev/null
-systemctl stop apt-daily 2>/dev/null
-systemctl stop apt-daily-upgrade 2>/dev/null
-systemctl stop unattended-upgrades 2>/dev/null
+systemctl stop apt-daily.timer 2>/dev/null || true
+systemctl stop apt-daily-upgrade.timer 2>/dev/null || true
+systemctl stop apt-daily 2>/dev/null || true
+systemctl stop apt-daily-upgrade 2>/dev/null || true
+systemctl stop unattended-upgrades 2>/dev/null || true
 
 # Проверка прав root
 if [[ "$EUID" -ne 0 ]]; then
@@ -46,13 +58,13 @@ else
 	exit 7
 fi
 
-DEFAULT_INTERFACE="$(ip route get 1.2.3.4 2>/dev/null | grep -oP 'dev \K\S+')"
+DEFAULT_INTERFACE="$(ip route get 1.2.3.4 2>/dev/null | grep -oP 'dev \K\S+')" || true
 if [[ -z "$DEFAULT_INTERFACE" ]]; then
 	echo 'Default network interface not found!'
 	exit 8
 fi
 
-DEFAULT_IP="$(ip route get 1.2.3.4 2>/dev/null | grep -oP 'src \K\S+')"
+DEFAULT_IP="$(ip route get 1.2.3.4 2>/dev/null | grep -oP 'src \K\S+')" || true
 if [[ -z "$DEFAULT_IP" ]]; then
 	echo 'Default IPv4 address not found!'
 	exit 9
@@ -121,6 +133,11 @@ done
 echo
 echo 'Installation, please wait...'
 
+# Починим сломанные пакеты
+dpkg --configure -a --force-confdef --force-confold
+apt-get update
+apt-get install -f -y
+
 # Удалим ненужные службы
 dpkg -s ufw &>/dev/null && apt-get purge -y ufw
 dpkg -s firewalld &>/dev/null && apt-get purge -y firewalld
@@ -187,11 +204,11 @@ dpkg -s lxd-agent-loader &>/dev/null && apt-get purge -y lxd-agent-loader
 #dpkg -s pastebinit &>/dev/null && apt-get purge -y pastebinit
 
 # Отключим ненужные службы
-systemctl disable --now ifupdown-wait-online
-systemctl disable --now setvtrgb
-systemctl disable --now e2scrub_reap
-systemctl disable --now systemd-pstore
-systemctl disable --now motd-news.timer
+systemctl disable --now ifupdown-wait-online || true
+systemctl disable --now setvtrgb || true
+systemctl disable --now e2scrub_reap || true
+systemctl disable --now systemd-pstore || true
+systemctl disable --now motd-news.timer || true
 #systemctl disable --now networkd-dispatcher
 #systemctl disable --now secureboot-db
 
@@ -202,9 +219,9 @@ if [[ "$SSH_PROTECTION" == 'y' ]]; then
 fi
 
 # Отключим IPv6
-sysctl -w net.ipv6.conf.all.disable_ipv6=1
-sysctl -w net.ipv6.conf.default.disable_ipv6=1
-sysctl -w net.ipv6.conf.lo.disable_ipv6=1
+sysctl -w net.ipv6.conf.all.disable_ipv6=1 || true
+sysctl -w net.ipv6.conf.default.disable_ipv6=1 || true
+sysctl -w net.ipv6.conf.lo.disable_ipv6=1 || true
 
 # Удаляем переопределённые параметры ядра
 [[ -f /etc/sysctl.conf ]] && sed -i '/^$/!{/^#/!d}' /etc/sysctl.conf
@@ -212,28 +229,16 @@ sysctl -w net.ipv6.conf.lo.disable_ipv6=1
 # Принудительная загрузка модуля nf_conntrack
 echo 'nf_conntrack' > /etc/modules-load.d/nf_conntrack.conf
 
-# Завершим выполнение скрипта при ошибке
-set -e
-
-# Обработка ошибок
-handle_error() {
-	echo "$(lsb_release -ds) $(uname -r) $(date --iso-8601=seconds)"
-	echo -e "\e[1;31mError at line $1: $2\e[0m"
-	exit 1
-}
-trap 'handle_error $LINENO "$BASH_COMMAND"' ERR
-
 # Автоматически сохраним правила iptables
 echo iptables-persistent iptables-persistent/autosave_v4 boolean true | debconf-set-selections
 echo iptables-persistent iptables-persistent/autosave_v6 boolean false | debconf-set-selections
 
 # Обновляем систему и ставим необходимые пакеты
-export DEBIAN_FRONTEND=noninteractive
 apt-get clean
+dpkg --configure -a --force-confdef --force-confold
 apt-get update
-dpkg --configure -a
-apt-get install --fix-broken -y
-apt-get dist-upgrade -y --fix-missing
+apt-get install -f -y
+apt-get dist-upgrade -y --fix-missing -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
 apt-get install -y iptables iptables-persistent irqbalance unattended-upgrades
 apt-get autoremove --purge -y
 apt-get clean
@@ -252,8 +257,8 @@ net.ipv4.ip_forward=1
 net.core.default_qdisc=fq
 net.ipv4.tcp_congestion_control=bbr
 net.ipv4.tcp_mtu_probing=1
-net.core.rmem_max=33554432
-net.core.wmem_max=33554432
+net.core.rmem_max=16777216
+net.core.wmem_max=16777216
 net.ipv4.tcp_rmem=4096 262144 16777216
 net.ipv4.tcp_wmem=4096 262144 16777216
 net.ipv4.tcp_no_metrics_save=1
@@ -262,7 +267,7 @@ net.ipv4.tcp_fastopen=1
 net.ipv4.ip_local_port_range=10000 65535
 net.netfilter.nf_conntrack_max=131072
 net.core.netdev_budget_usecs=8000
-net.core.dev_weight=64
+net.core.dev_weight=128
 net.ipv4.tcp_max_syn_backlog=4096
 net.netfilter.nf_conntrack_buckets=32768
 net.ipv4.conf.all.rp_filter=0
@@ -276,9 +281,9 @@ net.core.optmem_max=20480
 net.ipv4.tcp_timestamps=1
 net.ipv4.tcp_tw_reuse=2
 net.ipv4.tcp_slow_start_after_idle=0
-net.netfilter.nf_conntrack_tcp_timeout_established=3600
-net.core.rmem_default=262144
-net.core.wmem_default=262144
+net.netfilter.nf_conntrack_tcp_timeout_established=7440
+net.core.rmem_default=1048576
+net.core.wmem_default=1048576
 net.ipv4.tcp_base_mss=1024
 net.ipv4.conf.all.accept_redirects=0
 net.ipv4.conf.default.accept_redirects=0
@@ -309,7 +314,7 @@ net.netfilter.nf_conntrack_tcp_timeout_time_wait=120
 net.netfilter.nf_conntrack_tcp_timeout_close_wait=60
 net.netfilter.nf_conntrack_icmp_timeout=30
 net.ipv4.ip_no_pmtu_disc=0
-net.ipv4.ip_forward_use_pmtu=1
+net.ipv4.ip_forward_use_pmtu=0
 kernel.kptr_restrict=2
 net.core.bpf_jit_harden=2
 kernel.unprivileged_userns_clone=0
@@ -389,30 +394,30 @@ ip6tables -w -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --cla
 # nat
 # OpenVPN TCP
 if [[ "$OPENVPN_TCP" == 'y' ]]; then
-	iptables -w -t nat -A PREROUTING -p tcp --dport 80 -j DNAT --to-destination $OPENVPN_IP:50080
-	iptables -w -t nat -A PREROUTING -p tcp --dport 443 -j DNAT --to-destination $OPENVPN_IP:50443
-	iptables -w -t nat -A PREROUTING -p tcp --dport 504 -j DNAT --to-destination $OPENVPN_IP:50443
-	iptables -w -t nat -A PREROUTING -p tcp --dport 508 -j DNAT --to-destination $OPENVPN_IP:50080
+	iptables -w -t nat -A PREROUTING -p tcp --dport 80 -j DNAT --to-destination $OPENVPN_IP:80
+	iptables -w -t nat -A PREROUTING -p tcp --dport 443 -j DNAT --to-destination $OPENVPN_IP:443
+	iptables -w -t nat -A PREROUTING -p tcp --dport 504 -j DNAT --to-destination $OPENVPN_IP:504
+	iptables -w -t nat -A PREROUTING -p tcp --dport 508 -j DNAT --to-destination $OPENVPN_IP:508
 	iptables -w -t nat -A PREROUTING -p tcp --dport 50080 -j DNAT --to-destination $OPENVPN_IP:50080
 	iptables -w -t nat -A PREROUTING -p tcp --dport 50443 -j DNAT --to-destination $OPENVPN_IP:50443
 fi
 # OpenVPN UDP
 if [[ "$OPENVPN_UDP" == 'y' ]]; then
-	iptables -w -t nat -A PREROUTING -p udp --dport 80 -j DNAT --to-destination $OPENVPN_IP:50080
-	iptables -w -t nat -A PREROUTING -p udp --dport 443 -j DNAT --to-destination $OPENVPN_IP:50443
-	iptables -w -t nat -A PREROUTING -p udp --dport 504 -j DNAT --to-destination $OPENVPN_IP:50443
-	iptables -w -t nat -A PREROUTING -p udp --dport 508 -j DNAT --to-destination $OPENVPN_IP:50080
+	iptables -w -t nat -A PREROUTING -p udp --dport 80 -j DNAT --to-destination $OPENVPN_IP:80
+	iptables -w -t nat -A PREROUTING -p udp --dport 443 -j DNAT --to-destination $OPENVPN_IP:443
+	iptables -w -t nat -A PREROUTING -p udp --dport 504 -j DNAT --to-destination $OPENVPN_IP:504
+	iptables -w -t nat -A PREROUTING -p udp --dport 508 -j DNAT --to-destination $OPENVPN_IP:508
 	iptables -w -t nat -A PREROUTING -p udp --dport 50080 -j DNAT --to-destination $OPENVPN_IP:50080
 	iptables -w -t nat -A PREROUTING -p udp --dport 50443 -j DNAT --to-destination $OPENVPN_IP:50443
 fi
 # WireGuard/AmneziaWG
 if [[ "$WIREGUARD" == 'y' ]]; then
-	iptables -w -t nat -A PREROUTING -p udp --dport 540 -j DNAT --to-destination $WIREGUARD_IP:51443
-	iptables -w -t nat -A PREROUTING -p udp --dport 580 -j DNAT --to-destination $WIREGUARD_IP:51080
+	iptables -w -t nat -A PREROUTING -p udp --dport 540 -j DNAT --to-destination $WIREGUARD_IP:540
+	iptables -w -t nat -A PREROUTING -p udp --dport 580 -j DNAT --to-destination $WIREGUARD_IP:580
 	iptables -w -t nat -A PREROUTING -p udp --dport 51080 -j DNAT --to-destination $WIREGUARD_IP:51080
 	iptables -w -t nat -A PREROUTING -p udp --dport 51443 -j DNAT --to-destination $WIREGUARD_IP:51443
-	iptables -w -t nat -A PREROUTING -p udp --dport 52080 -j DNAT --to-destination $WIREGUARD_IP:51080
-	iptables -w -t nat -A PREROUTING -p udp --dport 52443 -j DNAT --to-destination $WIREGUARD_IP:51443
+	iptables -w -t nat -A PREROUTING -p udp --dport 52080 -j DNAT --to-destination $WIREGUARD_IP:52080
+	iptables -w -t nat -A PREROUTING -p udp --dport 52443 -j DNAT --to-destination $WIREGUARD_IP:52443
 fi
 # SSH proxy
 if [[ "$SSH_PROXY" == 'y' ]]; then

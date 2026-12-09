@@ -404,7 +404,6 @@ gateway.pinata.cloud
 #alkalimakersuite-pa.clients6.google.com
 iaai.com
 #bid.cars
-api.app.prod.grazie.aws.intellij.net
 stripe.com
 stripecdn.com
 sora.com
@@ -697,6 +696,9 @@ tvn24.pl
 insideevs.com
 sbom.sh
 jetbrains.ai
+jetbrains.com
+jetbrains.cloud
+api.app.prod.grazie.aws.intellij.net
 wdfiles.com
 ansys.com
 census.gov
@@ -706,13 +708,13 @@ usher.ttvnw.net
 thetrainline.com
 bing.com
 msa.fr
-jetbrains.com
 xe.com
 gql.twitch.tv
 live.chat.eveonline.com
 #labs.google
 squarecdn.com
-xgpuweb.gssv-play-prod.xboxlive.com
+#xgpuweb.gssv-play-prod.xboxlive.com
+gssv-play-prod.xboxlive.com
 auth.xboxlive.com
 swarovski.com
 weekday.com
@@ -1053,7 +1055,7 @@ territorial.io
 scene7.com
 mail.com
 react-hook-form.com
-shop.gameloft.com
+gameloft.com
 usps.com
 instructables.com
 ammyy.com
@@ -1271,6 +1273,7 @@ notion.com
 mtgcardbuilder.com
 zerro.app
 railway.com
+railway.app
 stubhub.com
 citycodegame.com
 mobile.de
@@ -1291,6 +1294,36 @@ geekuninstaller.com
 transifex.com
 diabrowser.com
 flixcdn.com
+cdn.form.io
+kleinanzeigen.de
+mouser.de
+designer.microsoft.com
+#designerapp.officeapps.live.com
+ecs.office.com
+hifishark.com
+theserverside.com
+epidemicsound.com
+remarkable.com
+monica.im
+duck.ai
+kilo.ai
+zerkalo.xyz
+zerkalo.ink
+#scryfall.com
+cards.scryfall.io
+bytesroute.com
+#yahoo.com
+cra.cz
+cimediacloud.com
+sony.net
+ndmdhs.com
+api.deepinfra.com
+deepai.org
+offstep.com
+qualtrics.com
+ypncdn.com
+hellotalk8.com
+agora.io
 
 # Сертификаты
 #letsencrypt.org

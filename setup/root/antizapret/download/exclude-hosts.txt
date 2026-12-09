@@ -11,11 +11,11 @@ firebaselogging-pa.googleapis.com
 eu.sentry.io
 de.sentry.io
 us.sentry.io
-downloads.cursor.com
-
+fonts.googleapis.com
 # IP
 ip.hetzner.com
 checkip.amazonaws.com
 redirector.googlevideo.com
+redirector.gvt1.com
 2ip.ua
 # НЕ РЕДАКТИРУЙТЕ ЭТОТ ФАЙЛ!
