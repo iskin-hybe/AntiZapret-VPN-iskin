@@ -8,7 +8,8 @@
 # Запуск на сервере от root, пока на телефоне идёт проверяемое действие (например, звонок):
 #   curl -fsSL https://raw.githubusercontent.com/iskin-hybe/AntiZapret-VPN-iskin/main/tools/client-flows.sh | bash
 #   ... | bash -s 90               # снимать 90 секунд (по умолчанию 60)
-#   ... | bash -s 60 10.28.8.5     # только один клиент (адрес в туннеле)
+#   ... | bash -s 90 iskinPHONE    # только один клиент: по имени (оба его адреса, АЗ и полный VPN) или по адресу в туннеле
+#   ... | bash -s 90 nameA,nameB   # несколько клиентов через запятую
 #
 # Удобнее всего проверять с профилем полного VPN: в нём через сервер идёт весь трафик телефона,
 # и видно, какие адреса нужны сервису. Строки «мимо АЗ» — то, что в профиле АЗ идёт напрямую.
@@ -16,7 +17,7 @@
 export LC_ALL=C.UTF-8
 
 SECS="${1:-60}"
-CLIENT="${2:-}"
+CLIENTS="${2:-}"
 
 [[ "$EUID" -eq 0 ]] || { echo 'Запустите от root'; exit 1; }
 [[ "$SECS" =~ ^[0-9]+$ ]] || { echo "Неверное число секунд: $SECS"; exit 1; }
@@ -34,8 +35,21 @@ for f in /etc/wireguard/antizapret.conf /etc/wireguard/vpn.conf; do
 	[[ -f "$f" ]] && awk '/^# Client = /{name=$4} /^AllowedIPs = /{split($3, a, "/"); if (name != "") print a[1], name; name=""}' "$f"
 done > "$TMP/names"
 
-if [[ -n "$CLIENT" ]]; then
-	FILTER="ip and src host $CLIENT and not dst net $IP.28.0.0/15 and not port 53"
+if [[ -n "$CLIENTS" ]]; then
+	HOSTS=()
+	for c in ${CLIENTS//,/ }; do
+		if [[ "$c" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+			HOSTS+=("$c")
+		elif [[ "$c" =~ ^[A-Za-z0-9_-]+$ ]] && found="$(awk -v n="$c" '$2 == n {print $1}' "$TMP/names")" && [[ -n "$found" ]]; then
+			HOSTS+=($found)
+		else
+			echo "Клиент не найден: $c (имена — как в client.sh, пункт 6)"
+			exit 1
+		fi
+	done
+	SRC="$(printf 'src host %s or ' "${HOSTS[@]}")"
+	# Для выбранных клиентов показываем и трафик к другим клиентам VPN
+	FILTER="ip and (${SRC% or }) and not port 53"
 else
 	FILTER="ip and src net $IP.28.0.0/15 and not dst net $IP.28.0.0/15 and not port 53"
 fi
@@ -67,6 +81,7 @@ for line in open(routes_file):
             pass
 fake_net = ipaddress.ip_network(f'{fake_prefix}.0.0/15')
 vpn_net = ipaddress.ip_network(f'{ip_prefix}.28.0.0/16')
+clients_net = ipaddress.ip_network(f'{ip_prefix}.28.0.0/15')
 
 def split_addr(s):
     s = s.rstrip(':')
@@ -76,6 +91,8 @@ def split_addr(s):
 flows = defaultdict(lambda: [0, 0])   # (src, dst, proto, port) -> [пакеты, байты]
 for line in open(dump, errors='replace'):
     f = line.split()
+    if 'Out' in f[:3]:   # tcpdump -i any: пакет между клиентами виден дважды, считаем только входящий
+        continue
     try:
         i = f.index('IP')
         src, _ = split_addr(f[i + 1])
@@ -94,6 +111,8 @@ if not flows:
 
 def where(dst):
     a = ipaddress.ip_address(dst)
+    if a in clients_net:
+        return f"клиент VPN {names.get(dst, '')}".rstrip() if dst in names else 'сервер VPN'
     if a in fake_net:
         return 'АЗ (фейк-IP, домен из списка)'
     if any(a in n for n in routes):
@@ -129,14 +148,16 @@ def client_label(src):
     return f"{names.get(src, src)} ({kind})"
 
 # Сводка по клиентам
-per_client = defaultdict(lambda: [0, 0])
+per_client = defaultdict(lambda: [0, 0, 0])
 for (src, dst, proto, port), (pk, by) in flows.items():
     per_client[src][0] += pk
     if where(dst) == 'МИМО АЗ':
         per_client[src][1] += pk
-print('Клиенты:')
-for src, (pk, miss) in sorted(per_client.items(), key=lambda x: -x[1][0]):
-    print(f'  {client_label(src):40} пакетов {pk:7}, из них мимо маршрутов АЗ {miss} ({100 * miss // pk}%)')
+    if proto == 'udp':
+        per_client[src][2] += pk
+print('Клиенты (звук звонков идёт по UDP):')
+for src, (pk, miss, udp) in sorted(per_client.items(), key=lambda x: -x[1][0]):
+    print(f'  {client_label(src):40} пакетов {pk:7}, UDP {udp:6}, мимо маршрутов АЗ {miss} ({100 * miss // pk}%)')
 print()
 
 # Самые активные направления
@@ -144,7 +165,7 @@ top = sorted(flows.items(), key=lambda x: -x[1][0])[:30]
 print(f"{'пакетов':>8} {'КБ':>7}  {'прото':5} {'адрес:порт':24} {'куда пошло бы в профиле АЗ':30} владелец")
 for (src, dst, proto, port), (pk, by) in top:
     w = where(dst)
-    if not w.startswith('АЗ (фейк'):
+    if w == 'МИМО АЗ' or w.startswith('АЗ (есть'):
         prefix, holder = owner(dst)
     else:
         prefix, holder = '', ''
