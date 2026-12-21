@@ -32,6 +32,7 @@ for NAME in "$@"; do
 	[[ "$NAME" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "Неверное имя клиента: $NAME"; exit 1; }
 done
 command -v python3 >/dev/null || { echo 'Нужен python3'; exit 1; }
+command -v curl >/dev/null || { echo 'Нужен curl'; exit 1; }
 RU_GAP="${RU_GAP:-0}"
 [[ "$RU_GAP" =~ ^[0-9]+$ ]] || { echo "Неверное RU_GAP: $RU_GAP"; exit 1; }
 
@@ -59,20 +60,25 @@ done
 [[ -f /etc/wireguard/ips ]] && tr ',' '\n' < /etc/wireguard/ips >> "$TMP/keep"
 [[ -f /root/antizapret/result/route-ips.txt ]] && cat /root/antizapret/result/route-ips.txt >> "$TMP/keep"
 
-echo 'Собираю AllowedIPs: все адреса минус российские сети (RIPEstat) и локальные диапазоны...'
-python3 - "$TMP/keep" "$RU_GAP" > "$TMP/allowed" <<'PYEOF' || { echo 'Не удалось собрать список, профиль не создан.'; exit 1; }
-import ipaddress, json, sys, urllib.request
+echo 'Скачиваю список российских сетей (RIPEstat)...'
+RIPE_URL='https://stat.ripe.net/data/country-resource-list/data.json?resource=RU&v4_format=prefix&sourceapp=antizapret-ru-direct'
+if ! curl -fsS --connect-timeout 20 --max-time 120 --retry 5 --retry-delay 10 --retry-all-errors -o "$TMP/ru.json" "$RIPE_URL"; then
+	echo 'RIPEstat не ответил за 6 попыток, профиль не создан. Запустите скрипт ещё раз чуть позже.'
+	exit 1
+fi
 
-keep_file, gap = sys.argv[1], int(sys.argv[2])
-URL = ('https://stat.ripe.net/data/country-resource-list/data.json'
-       '?resource=RU&v4_format=prefix&sourceapp=antizapret-ru-direct')
+echo 'Собираю AllowedIPs: все адреса минус российские сети и локальные диапазоны...'
+python3 - "$TMP/keep" "$RU_GAP" "$TMP/ru.json" > "$TMP/allowed" <<'PYEOF' || { echo 'Не удалось собрать список, профиль не создан.'; exit 1; }
+import ipaddress, json, sys
+
+keep_file, gap, ru_file = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 # Локальные и служебные диапазоны: домашняя сеть, CGNAT оператора, multicast — напрямую
 # (подсеть АЗ и подменные адреса из 10.x возвращаются в туннель через keep)
 LOCAL = ['0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16',
          '172.16.0.0/12', '192.168.0.0/16', '224.0.0.0/3']
 
-with urllib.request.urlopen(URL, timeout=60) as r:
-    data = json.load(r)['data']
+with open(ru_file) as f:
+    data = json.load(f)['data']
 ru = data['resources']['ipv4']
 if len(ru) < 5000:
     sys.exit(f'RIPEstat вернул подозрительно мало российских сетей: {len(ru)}')
