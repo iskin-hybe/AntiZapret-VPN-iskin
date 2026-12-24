@@ -1324,6 +1324,23 @@ qualtrics.com
 ypncdn.com
 hellotalk8.com
 agora.io
+jwplayer.com
+jwpsrv.com
+avidemux.org
+auth0.com
+starwars.com
+voltron.com
+promptcollections.com
+streamani.top
+lovable.app
+magnitude.dev
+thenorthface.com
+portingkit.com
+vodka.build
+manganet.app
+aninet.app
+mywellness.com
+smlight.tech
 
 # Сертификаты
 #letsencrypt.org

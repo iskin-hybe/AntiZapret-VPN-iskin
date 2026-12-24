@@ -98,8 +98,8 @@ bash <(wget -qO- --no-hsts --inet4-only https://raw.githubusercontent.com/iskin-
 	- Включить изоляцию VPN-клиентов и сервера
 	- Указать доменное имя для подключения к OpenVPN и WireGuard/AmneziaWG
 	- Пустить все домены через AntiZapret VPN кроме российских доменов и доменов из config/exclude-hosts.txt
-	- Добавить IP-адреса необходимые для работы: Discord, Telegram, WhatsApp, Roblox и Cloudflare
-4. Дождаться перезагрузки сервера и скопировать файлы подключений (*.ovpn и *.conf) с сервера из подпапок /root/antizapret/client (например через MobaXterm, FileZilla или WinSCP)\
+	- Добавить IP-адреса необходимые для работы: Telegram, WhatsApp и Cloudflare
+4. Дождаться перезагрузки сервера и скопировать файлы подключений (*.ovpn и *.conf) с сервера из подпапок /root/antizapret/client (например через MobaXterm, FileZilla или WinSCP)
 5. Установить дополнения:
 	- [StatusOpenVPN](https://github.com/TheMurmabis/StatusOpenVPN) - статистика подключений и Telegram-бот
 	- [AdminPanelAZ](https://github.com/Kirito0098/AdminPanelAZ) - управление и конфигурация
@@ -197,6 +197,7 @@ WireGuard/AmneziaWG на роутерах [Keenetic](https://4pda.to/forum/index
 - [senko.digital](https://senko.digital/?ref=1483520) - просто реферальная ссылка
 - [timeweb.com](https://timeweb.com/ru/?i=138897) - просто реферальная ссылка
 - [u1host.com](https://u1host.com/?from=26312) - просто реферальная ссылка
+- [hostes.io](https://hostes.io/?ref=3dd28ed8) - просто реферальная ссылка
 
 Регистрируясь и покупая по реферальным ссылкам Вы поддерживаете проект!
 
