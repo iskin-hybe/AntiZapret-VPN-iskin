@@ -51,6 +51,7 @@ echo "Пересылка пакетов (ip_forward): $(cat /proc/sys/net/ipv4/i
 echo "Порты WireGuard слушают: $(wg show all listen-port 2>/dev/null | awk '{printf "%s:%s ", $1, $2}')"
 NAT="$(iptables -w -t nat -S 2>/dev/null)"
 echo "Перенаправление 52443 и 52080: $(grep -cE -- '--dport (52443|52080) .*DNAT' <<< "$NAT") из 2"
+echo "Запасные порты 540 и 580: $(grep -cE -- '--dport (540|580) .*DNAT' <<< "$NAT") из 2"
 echo "DNS для АЗ и полного VPN: $(grep -cE -- '--dport 53 .*to-destination 127\.' <<< "$NAT") правил"
 echo 'Подмена адреса на выходе (SNAT/MASQUERADE):'
 grep -E -- '-A POSTROUTING .*-j (SNAT|MASQUERADE)' <<< "$NAT" | sed 's/^/  /' | mask
@@ -128,10 +129,17 @@ grep -q 'listening on' "$TMP/err" || { echo 'tcpdump не запустился:'
 wg show all latest-handshakes > "$TMP/hs" 2>/dev/null
 wg show all endpoints > "$TMP/ep" 2>/dev/null
 
+{
+	echo "Сервер запущен: $(uptime -s), WireGuard АЗ запущен: $(systemctl show -p ActiveEnterTimestamp --value wg-quick@antizapret 2>/dev/null)"
+	BAD="$(for u in antizapret kresd@1 kresd@2 wg-quick@antizapret wg-quick@vpn; do [[ "$(systemctl is-active "$u" 2>/dev/null)" == active ]] || echo -n "$u "; done)"
+	echo "Не работают службы: ${BAD:-нет}"
+	echo "Правила портов: основные $(grep -cE -- '--dport (52443|52080) .*DNAT' <<< "$NAT") из 2, запасные $(grep -cE -- '--dport (540|580) .*DNAT' <<< "$NAT") из 2"
+} > "$TMP/brief"
 python3 - "$TMP" "$IP" "${SSH_CLIENT%% *}" <<'PYEOF'
 import collections, re, socket, subprocess, sys, time
 
 tmp, server, ssh_ip = sys.argv[1:4]
+brief = open(f'{tmp}/brief').read().strip()
 
 # Имя клиента по публичному ключу (сами ключи не выводятся)
 names = {}
@@ -162,11 +170,14 @@ for k, ep in endpoints.items():
         by_ip[ep.rsplit(':', 1)[0]].add(names[k])
 
 print('\nКогда клиенты подключались последний раз:')
-rows = sorted(((int(v), names[k]) for k, v in after.items() if int(v)), reverse=True)
-for ts, name in rows[:15]:
+def short(ip):
+    return '.'.join(ip.split('.')[:2]) + '.x.x' if ip.count('.') == 3 else 'не IPv4' if ':' in ip else '?'
+
+rows = sorted(((int(v), names[k], short(endpoints.get(k, '').rsplit(':', 1)[0])) for k, v in after.items() if int(v)), reverse=True)
+for ts, name, addr in rows[:15]:
     age = int(now - ts)
     ago = f'{age} с' if age < 120 else f'{age // 60} мин' if age < 7200 else f'{age // 3600} ч' if age < 172800 else f'{age // 86400} дн'
-    print(f'  {name:<34} {ago} назад')
+    print(f'  {name:<34} {ago} назад, адрес {addr}')
 if len(rows) > 15:
     print(f'  ... и ещё {len(rows) - 15}')
 if not rows:
@@ -219,16 +230,21 @@ for ip, s in sorted(stat.items(), key=lambda x: -x[1]['in'])[:15]:
         v = 'silent'; text = 'сервер шлёт, от клиента ничего не приходит'
     verdicts[v] += 1
     who = ', '.join(sorted(by_ip.get(ip, ()))) or 'клиент не определён'
-    label = '.'.join(ip.split('.')[:2]) + '.x.x' + (' [адрес вашего SSH]' if ip == ssh_ip else '')
+    label = short(ip) + (' [адрес вашего SSH]' if ip == ssh_ip else '')
     print(f'  {label}  {who}, порт {ports or "-"}')
     print(f'     принято {s["in"]} (запросов {s["init"]}, данных {s["data"]}), отправлено {s["out"]} (ответов на запрос {s["resp"]})')
     print(f'     {text}' + (f'; ЗАБАНЕН на сервере: {", ".join(banned)}' if banned else ''))
 if not stat:
     print('  никто: ни одного пакета')
 
+if ssh_ip and ssh_ip not in stat:
+    print(f'  С адреса вашего SSH ({short(ssh_ip)}) к портам VPN не пришло ни одного пакета.')
+
 new = sum(1 for k, v in after.items() if int(v) > int(before.get(k, 0)))
 print(f'\nНовых подключений за время замера: {new}')
 print('\n=== Итог ===')
+print(brief)
+print(f'Клиентов подключалось с запуска WireGuard: {len(rows)} из {len(names)}')
 if not stat:
     print('Пакеты телефона до сервера не доходят. Если VPN на телефоне в это время включали —')
     print('их блокирует оператор/провайдер или хостер, либо в профиле другой адрес сервера.')
@@ -242,4 +258,4 @@ if verdicts['silent']:
     print('Есть клиенты, от которых пакеты перестали приходить: VPN у них выключен или путь до сервера закрыт.')
 PYEOF
 echo
-echo 'Готово. Скопируйте весь вывод.'
+echo 'Готово. Скопируйте весь вывод, а если не помещается — хотя бы от строки «Когда клиенты подключались» до конца.'
