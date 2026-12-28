@@ -26,27 +26,32 @@ def dns(name, private=True, tcp=False, kind=1):
     return socket.inet_ntoa(data[-4:])
 
 
+SOCKS_TARGETS = ('api.anthropic.com', 'http-intake.logs.us5.datadoghq.com',
+                 'browser-intake-us5-datadoghq.com')
+
+
 def server():
     with socket.create_server(('127.0.0.1', 1080)) as listener:
         listener.settimeout(60)
-        s, _ = listener.accept()
-        with s:
-            s.settimeout(5)
-            f = s.makefile('rb')
-            assert f.read(1) == b'\x05'
-            assert 2 in f.read(f.read(1)[0])
-            s.sendall(b'\x05\x02')
-            assert f.read(1) == b'\x01'
-            assert f.read(f.read(1)[0]) == b'user'
-            assert f.read(f.read(1)[0]) == b'test'
-            s.sendall(b'\x01\x00')
-            assert f.read(4) == b'\x05\x01\x00\x03'
-            assert f.read(f.read(1)[0]) == b'api.anthropic.com'
-            assert f.read(2) == b'\x01\xbb'
-            s.sendall(b'\x05\0\0\x01' + bytes(6))
-            assert f.read(4) == b'ping'
-            s.sendall(b'pong')
-            print('Authenticated SOCKS5 domain OK')
+        for host in SOCKS_TARGETS:
+            s, _ = listener.accept()
+            with s:
+                s.settimeout(5)
+                f = s.makefile('rb')
+                assert f.read(1) == b'\x05'
+                assert 2 in f.read(f.read(1)[0])
+                s.sendall(b'\x05\x02')
+                assert f.read(1) == b'\x01'
+                assert f.read(f.read(1)[0]) == b'user'
+                assert f.read(f.read(1)[0]) == b'test'
+                s.sendall(b'\x01\x00')
+                assert f.read(4) == b'\x05\x01\x00\x03'
+                assert f.read(f.read(1)[0]) == host.encode()
+                assert f.read(2) == b'\x01\xbb'
+                s.sendall(b'\x05\0\0\x01' + bytes(6))
+                assert f.read(4) == b'ping'
+                s.sendall(b'pong')
+                print('Authenticated SOCKS5 domain OK', host, flush=True)
 
 
 def request(ip, port=443):
@@ -72,12 +77,14 @@ def client():
             address = dns(name, tcp=tcp)
             assert address and address.startswith('100.127.251.'), (name, address)
             assert dns(name, private=False, tcp=tcp) == '192.0.2.123'
-        assert dns('other.example', tcp=tcp) == '192.0.2.123'
+        for other in ('other.example', 'api.us5.datadoghq.com', 'other-datadoghq.com'):
+            assert dns(other, tcp=tcp) == '192.0.2.123'
         assert dns('claude.ai', tcp=tcp, kind=28) in (None, '::')
         for qtype in (64, 65):
             assert not dns('claude.ai', tcp=tcp, kind=qtype)
     print('Private and public TCP/UDP DNS OK', flush=True)
-    assert request(dns('api.anthropic.com')) == b'pong'
+    for host in SOCKS_TARGETS:
+        assert request(dns(host)) == b'pong'
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
         udp.sendto(b'udp', (dns('claude.ai'), 443))
     with socket.socket() as other:

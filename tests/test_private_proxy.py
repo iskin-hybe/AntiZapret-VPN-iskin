@@ -24,6 +24,16 @@ class ConfigTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 settings.domains(bad)
 
+    def test_datadog_receivers_only(self):
+        names = settings.domains((settings.HERE / 'domains.txt').read_text())
+        data = settings.configuration(settings.outbound('localhost', 1080, 'u', 'p'), names)
+        for host in ('http-intake.logs.us5.datadoghq.com', 'browser-intake-us5-datadoghq.com'):
+            self.assertIn(host, data['dns']['rules'][0]['domain_suffix'])
+            self.assertIn(host, data['route']['rules'][1]['domain_suffix'])
+            self.assertIn(repr(host), settings.policy(names))
+            self.assertNotIn(host.split('.', 1)[1], names)
+        self.assertNotIn('datadoghq.com', names)
+
     def test_no_direct_outbound(self):
         secret = 'a " # $ \\ ! : @ ь'
         proxy = settings.outbound('example.net', 1080, 'user', secret)

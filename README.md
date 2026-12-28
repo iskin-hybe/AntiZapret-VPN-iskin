@@ -131,7 +131,18 @@ bash <(wget -qO- --no-hsts --inet4-only https://raw.githubusercontent.com/iskin-
 
 #### Домены, маршруты и ограничения
 
-По умолчанию через SOCKS5 идут `claude.ai`, `claude.com`, `anthropic.com`, `claudeusercontent.com`, `claude.app`, `claudemcpcontent.com`, `withpersona.com`, `hcaptcha.com` и их поддомены. В меню введите, например, `+example.org` или `-example.org` и нажмите Enter на пустой строке для применения. Можно также изменить `/root/claude-proxy/domains.txt` (один суффикс на строку, без `*.`, комментарии с `#`) и выполнить
+По умолчанию через SOCKS5 идут `claude.ai`, `claude.com`, `anthropic.com`, `claudeusercontent.com`, `claude.app`, `claudemcpcontent.com`, `withpersona.com`, `hcaptcha.com` и их поддомены.
+
+При первом включении в список также входят два адреса приёма метрик и отчётов об ошибках [Claude Code](https://code.claude.com/docs/en/network-config) в Datadog US5. Правила меняют маршрут, телеметрия при этом может по-прежнему отправляться. Правила действуют для всех приложений выбранных клиентов, обращающихся к этим доменам через DNS профиля.
+
+При обновлении сохраняется ваш список доменов. Чтобы добавить оба адреса в существующей установке с этим меню, откройте пункт 10 в `client.sh`, затем пункт 6 и введите по одной строке. Нажмите Enter на пустой строке для применения.
+
+```text
++http-intake.logs.us5.datadoghq.com
++browser-intake-us5-datadoghq.com
+```
+
+В меню введите, например, `+example.org` или `-example.org` и нажмите Enter на пустой строке для применения. Можно также изменить `/root/claude-proxy/domains.txt` (один суффикс на строку, без `*.`, комментарии с `#`) и выполнить
 
 ```bash
 python3 /root/antizapret/private-proxy/manage.py apply
