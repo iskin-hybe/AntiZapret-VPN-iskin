@@ -332,6 +332,9 @@ if [[ -n "$DO_HOST" ]]; then
 	if [[ "$CLEAR_DNS_CACHE" == 'y' && $(cut -d. -f1 /proc/uptime) -gt 60 ]]; then
 		count="$(echo 'cache.clear()' | socat - /run/knot-resolver/control/1 | grep -oE '[0-9]+' || echo 0)"
 		echo "AntiZapret DNS cache cleared: $count entries"
+		if [[ -S /run/knot-resolver/control/1claude ]]; then
+			echo 'cache.clear()' | socat - /run/knot-resolver/control/1claude >/dev/null || true
+		fi
 		count="$(echo 'cache.clear()' | socat - /run/knot-resolver/control/2 | grep -oE '[0-9]+' || echo 0)"
 		echo "VPN DNS cache cleared: $count entries"
 		count="$(echo 'cache.clear()' | socat - /run/knot-resolver/control/3 | grep -oE '[0-9]+' || echo 0)"

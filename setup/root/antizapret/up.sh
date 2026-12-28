@@ -124,6 +124,11 @@ if [[ "$CLIENT_ISOLATION" == 'y' ]]; then
 	iptables -w -I INPUT 3 -s $IP.28.0.0/15 -p udp -m udp ! --dport 53 -j DROP
 fi
 
+# Вернуть точечное исключение выше правил CLIENT_ISOLATION.
+if [[ -f /root/claude-proxy/enabled ]]; then
+	/root/claude-proxy/guard-start.sh
+fi
+
 # Attack protection
 if [[ "$ATTACK_PROTECTION" == 'y' ]]; then
 	{

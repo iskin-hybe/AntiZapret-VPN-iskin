@@ -1,0 +1,10 @@
+claude.ai
+claude.com
+anthropic.com
+claudeusercontent.com
+claude.app
+claudemcpcontent.com
+withpersona.com
+hcaptcha.com
+http-intake.logs.us5.datadoghq.com
+browser-intake-us5-datadoghq.com

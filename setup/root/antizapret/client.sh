@@ -2,7 +2,7 @@
 #
 # Добавление/удаление клиента
 #
-# chmod +x client.sh && ./client.sh [1-9] [имя_клиента] [срок_действия_сертификата]
+# chmod +x client.sh && ./client.sh [1-10] [имя_клиента] [срок_действия_сертификата]
 #
 # Срок действия сертификата в днях - только для OpenVPN
 #
@@ -18,7 +18,7 @@ handle_error() {
 trap 'handle_error $? $LINENO "$BASH_COMMAND"' ERR
 
 if (( $# > 3 )); then
-	echo 'Too many parameters! Usage: ./client.sh [1-9] [client_name] [cert_expire_days]'
+	echo 'Too many parameters! Usage: ./client.sh [1-10] [client_name] [cert_expire_days]'
 	exit 2
 fi
 
@@ -38,6 +38,10 @@ umask 022
 OPTION="$1"
 CLIENT_NAME="$2"
 CLIENT_CERT_EXPIRE="$3"
+PRIVATE=/root/claude-proxy
+privateProxy() {
+	python3 /root/antizapret/private-proxy/manage.py "$@"
+}
 
 askClientName(){
 	if ! [[ "$CLIENT_NAME" =~ ^[a-zA-Z0-9_-]{1,32}$ ]]; then
@@ -231,6 +235,18 @@ AllowedIPs = ${CLIENT_IP}/32
 		wg syncconf antizapret <(wg-quick strip antizapret 2>/dev/null) &>/dev/null || true
 	fi
 
+	if [[ -f "$PRIVATE/enabled" ]]; then
+		if [[ "$OPTION" == 4 && "$AZ_INSTALL" != 1 && -t 0 ]] && ! grep -Fxq -- "$CLIENT_NAME" "$PRIVATE/clients.txt"; then
+			read -rp 'Использовать персональный SOCKS5 для AntiZapret? [y/N]: ' USE_PROXY
+			if [[ "$USE_PROXY" == y ]]; then
+				privateProxy assign "$CLIENT_NAME"
+			fi
+		fi
+		if grep -Fxq -- "$CLIENT_NAME" "$PRIVATE/clients.txt"; then
+			IPS+=", 100.127.251.0/25, 100.127.251.128/25"
+		fi
+	fi
+
 	render "/etc/wireguard/templates/antizapret-client-wg.conf" > "/root/antizapret/client/wireguard/antizapret/antizapret-$FILE_NAME-wg.conf"
 	render "/etc/wireguard/templates/antizapret-client-am.conf" > "/root/antizapret/client/amneziawg/antizapret/antizapret-$FILE_NAME-am.conf"
 
@@ -285,6 +301,9 @@ deleteWireGuard(){
 		exit 7
 	fi
 
+	if [[ -f "$PRIVATE/.managed" ]]; then
+		privateProxy forget "$CLIENT_NAME"
+	fi
 	sed -i "/^# Client = ${CLIENT_NAME}$/,/^AllowedIPs/d" /etc/wireguard/antizapret.conf
 	sed -i "/^# Client = ${CLIENT_NAME}$/,/^AllowedIPs/d" /etc/wireguard/vpn.conf
 
@@ -333,7 +352,13 @@ recreate(){
 		addOpenVPN >/dev/null
 	fi
 
-	# WireGuard/AmneziaWG
+	recreateWireGuard
+}
+
+recreateWireGuard(){
+	if [[ -f "$PRIVATE/enabled" && "$AZ_INSTALL" != 1 && "$OPTION" != wg-refresh ]]; then
+		privateProxy sync
+	fi
 	if [[ -f /etc/wireguard/key && -f /etc/wireguard/antizapret.conf && -f /etc/wireguard/vpn.conf ]]; then
 		grep -hE "^# Client" /etc/wireguard/antizapret.conf /etc/wireguard/vpn.conf | cut -d '=' -f 2 | sed 's/ //g' | sort -u | while read -r CLIENT_NAME; do
 			if [[ "$CLIENT_NAME" =~ ^[a-zA-Z0-9_-]{1,32}$ ]]; then
@@ -365,7 +390,10 @@ backup(){
 	cp /etc/wireguard/vpn.conf /root/antizapret/backup/wireguard
 	cp /etc/wireguard/key /root/antizapret/backup/wireguard
 	cp /root/antizapret/config/*.txt /root/antizapret/backup/config || true
-	cp /etc/knot-resolver/*.lua /root/antizapret/backup/knot-resolver || true
+	for lua in /etc/knot-resolver/*.lua; do
+		[[ "$lua" == /etc/knot-resolver/claude-private.lua && -f "$PRIVATE/.managed" ]] && continue
+		cp "$lua" /root/antizapret/backup/knot-resolver/
+	done
 	cp /root/antizapret/custom*.sh /root/antizapret/backup/custom || true
 
 	BACKUP_FILE="/root/antizapret/backup-$DEFAULT_IP.tar.gz"
@@ -421,7 +449,12 @@ restore(){
 	reboot
 }
 
-if ! [[ "$OPTION" =~ ^[1-9]$ ]]; then
+if [[ "$OPTION" == wg-refresh ]]; then
+	recreateWireGuard
+	exit 0
+fi
+
+if ! [[ "$OPTION" =~ ^([1-9]|10)$ ]]; then
 	echo
 	echo 'Please choose option:'
 	echo '    1) OpenVPN - Add client/Renew client certificate'
@@ -433,12 +466,16 @@ if ! [[ "$OPTION" =~ ^[1-9]$ ]]; then
 	echo '    7) Recreate client profile files'
 	echo '    8) Backup configuration and client files'
 	echo '    9) Restore configuration and client files from backup'
-	until [[ "$OPTION" =~ ^[1-9]$ ]]; do
-		read -rp 'Option choice [1-9]: ' -e OPTION
+	echo '   10) sing-box — персональный SOCKS5 для AntiZapret'
+	until [[ "$OPTION" =~ ^([1-9]|10)$ ]]; do
+		read -rp 'Option choice [1-10]: ' -e OPTION
 	done
 fi
 
 case "$OPTION" in
+	10)
+		privateProxy menu
+		;;
 	1)
 		echo "OpenVPN - Add client/Renew client certificate $CLIENT_NAME $CLIENT_CERT_EXPIRE"
 		askClientName

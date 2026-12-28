@@ -1,0 +1,13 @@
+[Unit]
+Description=AntiZapret private DNS and FakeIP guard
+After=nftables.service netfilter-persistent.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/root/claude-proxy/guard-start.sh
+ExecReload=/root/claude-proxy/guard-start.sh
+# Правила переживают остановку и перезапуск. Снимаем только при отключении.
+
+[Install]
+WantedBy=multi-user.target
