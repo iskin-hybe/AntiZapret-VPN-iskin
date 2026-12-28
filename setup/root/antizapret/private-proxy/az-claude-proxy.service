@@ -1,0 +1,16 @@
+[Unit]
+Description=AntiZapret selective SOCKS5 proxy
+Requires=az-claude-guard.service
+After=az-claude-guard.service network.target
+
+[Service]
+WorkingDirectory=/root/claude-proxy
+ExecStart=/root/claude-proxy/sing-box run -c config.json
+Restart=always
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

@@ -26,13 +26,16 @@ cd /root/antizapret
 rm -rf download
 mkdir -p download
 
+AZ_BRANCH=main
+[[ ! -s repo-branch ]] || read -r AZ_BRANCH < repo-branch
+
 # Откуда сервер обновляет свои скрипты (update.sh, parse.sh, doall.sh)
-SCRIPTS_REPO=https://raw.githubusercontent.com/iskin-hybe/AntiZapret-VPN-iskin/main
+SCRIPTS_REPO=https://raw.githubusercontent.com/iskin-hybe/AntiZapret-VPN-iskin/$AZ_BRANCH
 
 # Откуда берутся списки из папки download (include-hosts.txt, deny-rpz.txt, *-ips.txt и т.д.)
 # Чтобы брать списки напрямую у автора оригинала, замените на:
 # LISTS_REPO=https://raw.githubusercontent.com/GubernievS/AntiZapret-VPN/main
-LISTS_REPO=https://raw.githubusercontent.com/iskin-hybe/AntiZapret-VPN-iskin/main
+LISTS_REPO=https://raw.githubusercontent.com/iskin-hybe/AntiZapret-VPN-iskin/$AZ_BRANCH
 
 UPDATE_LINK=$SCRIPTS_REPO/setup/root/antizapret/update.sh
 UPDATE_PATH=update.sh

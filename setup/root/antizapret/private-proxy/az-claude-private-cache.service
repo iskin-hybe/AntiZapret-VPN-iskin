@@ -1,0 +1,14 @@
+[Unit]
+Description=Garbage collector for AntiZapret private DNS
+After=kresd@1claude.service
+PartOf=kresd@1claude.service
+
+[Service]
+User=knot-resolver
+Group=knot-resolver
+ExecStart=/usr/sbin/kres-cache-gc -c /var/cache/knot-resolver-claude -d 1000
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=kresd@1claude.service

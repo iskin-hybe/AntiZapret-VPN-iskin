@@ -371,6 +371,22 @@ until [[ -z "$VPN_OUT_IP" || -n $(getent ahostsv4 "$VPN_OUT_IP") ]]; do
 	read -rp $'Enter \001\e[1;32m\002full VPN\001\e[0m\002 out IP or press Enter to skip: ' -e VPN_OUT_IP
 done
 echo
+# Повторная установка сохраняет выбранный режим. Пароль запрашивает
+# помощник после создания/восстановления профилей, вне shell и файла setup.
+SING_BOX_DEFAULT=n
+[[ -f /root/claude-proxy/.managed && -f /root/claude-proxy/enabled ]] && SING_BOX_DEFAULT=y
+until [[ "$SING_BOX" =~ ^[yn]$ ]]; do
+	read -rp 'Использовать sing-box для выбранных клиентов AntiZapret WG/AmneziaWG? [y/n]: ' -e -i "$SING_BOX_DEFAULT" SING_BOX
+done
+if [[ "$SING_BOX" == y && -d /root/claude-proxy && ! -f /root/claude-proxy/.managed ]]; then
+	echo 'Обнаружена ручная установка /root/claude-proxy. Перед обновлением сохраните и перенесите её отдельно.'
+	exit 11
+fi
+if [[ "$SING_BOX" == y && "$WIREGUARD_ENABLE" != y ]]; then
+	echo 'Для sing-box включите WireGuard/AmneziaWG.'
+	exit 11
+fi
+
 echo 'Installation, please wait...'
 
 # Остановим и выключим обновляемые службы
@@ -386,6 +402,9 @@ systemctl disable --now openvpn-server@antizapret-tcp || true
 systemctl disable --now openvpn-server@vpn-tcp || true
 systemctl disable --now wg-quick@antizapret || true
 systemctl disable --now wg-quick@vpn || true
+if [[ -f /root/claude-proxy/.managed && -f /root/claude-proxy/enabled ]]; then
+	systemctl stop kresd@1claude az-claude-private-cache az-claude-proxy
+fi
 
 # Починим сломанные пакеты
 rm -rf /etc/apt/sources.list.d/cznic-labs-knot-resolver.list
@@ -551,7 +570,9 @@ PIP_BREAK_SYSTEM_PACKAGES=1 python3 -m pip install --force-reinstall --user /tmp
 
 # Клонируем репозиторий antizapret
 rm -rf /tmp/antizapret
-git clone --depth 1 https://github.com/iskin-hybe/AntiZapret-VPN-iskin.git /tmp/antizapret
+AZ_BRANCH=${AZ_BRANCH:-main}
+git clone --depth 1 --branch "$AZ_BRANCH" https://github.com/iskin-hybe/AntiZapret-VPN-iskin.git /tmp/antizapret
+printf '%s\n' "$AZ_BRANCH" > /tmp/antizapret/setup/root/antizapret/repo-branch
 
 # Сохраняем пользовательские настройки и обработчики custom*.sh
 cp /root/antizapret/config/*.txt /tmp/antizapret/setup/root/antizapret/config/ || true
@@ -726,7 +747,18 @@ sed -i -z -E 's/policy\.DENY_MSG\([^)]*kres\.extended_error\.NOTSUP[^)]*\)/polic
 # Настраиваем сервера OpenVPN и WireGuard/AmneziaWG для первого запуска
 # Пересоздаем для всех существующих пользователей файлы подключений
 # Если пользователей нет, то создаем новых пользователей 'antizapret-client' для OpenVPN и WireGuard/AmneziaWG
-/root/antizapret/client.sh 7
+AZ_INSTALL=1 /root/antizapret/client.sh 7
+
+if [[ "$SING_BOX" == y ]]; then
+	# На чистом сервере пока есть только antizapret-client.
+	read -rp 'Создать дополнительных клиентов WG/AmneziaWG (имена через пробел, Enter — пропустить): ' -a NEW_CLIENTS
+	for name in "${NEW_CLIENTS[@]}"; do
+		AZ_INSTALL=1 /root/antizapret/client.sh 4 "$name"
+	done
+	python3 /root/antizapret/private-proxy/manage.py enable
+elif [[ -f /root/claude-proxy/.managed && -f /root/claude-proxy/enabled ]]; then
+	python3 /root/antizapret/private-proxy/manage.py disable
+fi
 
 # Включим обновляемые службы
 systemctl enable kresd@1
