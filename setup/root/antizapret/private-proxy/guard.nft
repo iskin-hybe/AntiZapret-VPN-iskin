@@ -14,6 +14,7 @@ table ip az_claude_guard {
 
     chain proxy_redirect {
         type nat hook prerouting priority -115; policy accept;
+        #DESKTOP iifname "antizapret" ip saddr @private_clients ip daddr 100.127.251.1 tcp dport 17891 counter dnat to 127.6.6.7
         iifname "antizapret" ip saddr @private_clients ip daddr 100.127.251.0/24 tcp dport { 80, 443 } counter redirect to :12345
     }
 
@@ -32,6 +33,8 @@ table ip az_claude_guard {
         type filter hook input priority -10; policy accept;
         iifname "antizapret" ip saddr @private_clients ct status dnat ct original ip daddr 100.127.251.0/24 ct original proto-dst { 80, 443 } tcp dport 12345 counter accept
         tcp dport 12345 counter drop
+        #DESKTOP iifname "antizapret" ip saddr @private_clients ct status dnat ct original ip daddr 100.127.251.1 ct original proto-dst 17891 ip daddr 127.6.6.7 tcp dport 17891 counter accept
+        ip daddr 127.6.6.7 tcp dport 17891 counter drop
         iifname "lo" accept
         ip daddr 127.0.0.1 meta l4proto { tcp, udp } th dport 15353 counter drop
         iifname "antizapret" ip saddr @private_clients ct status dnat ip daddr 127.6.6.6 meta l4proto { tcp, udp } th dport 53 counter accept

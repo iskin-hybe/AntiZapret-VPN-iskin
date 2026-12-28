@@ -387,6 +387,17 @@ if [[ "$SING_BOX" == y && "$WIREGUARD_ENABLE" != y ]]; then
 	exit 11
 fi
 
+if [[ "$SING_BOX" == y ]]; then
+	DESKTOP_DEFAULT=n
+	if [[ -f /root/claude-proxy/.managed ]] && grep -qs '"tag": "desktop"' /root/claude-proxy/config.json; then
+		DESKTOP_DEFAULT=y
+	fi
+	until [[ "${CLAUDE_DESKTOP:-}" =~ ^[yn]$ ]]; do
+		read -rp 'Включить вход Claude Desktop через VPN (выбранным профилям доступны любые сайты на 80/443)? [y/n]: ' -e -i "$DESKTOP_DEFAULT" CLAUDE_DESKTOP || exit 1
+		CLAUDE_DESKTOP=${CLAUDE_DESKTOP:-$DESKTOP_DEFAULT}
+	done
+fi
+
 echo 'Installation, please wait...'
 
 # Остановим и выключим обновляемые службы
@@ -755,7 +766,7 @@ if [[ "$SING_BOX" == y ]]; then
 	for name in "${NEW_CLIENTS[@]}"; do
 		AZ_INSTALL=1 /root/antizapret/client.sh 4 "$name"
 	done
-	python3 /root/antizapret/private-proxy/manage.py enable
+	python3 /root/antizapret/private-proxy/manage.py enable "$CLAUDE_DESKTOP"
 elif [[ -f /root/claude-proxy/.managed && -f /root/claude-proxy/enabled ]]; then
 	python3 /root/antizapret/private-proxy/manage.py disable
 fi

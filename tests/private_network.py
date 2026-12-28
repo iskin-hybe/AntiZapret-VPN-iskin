@@ -30,10 +30,34 @@ SOCKS_TARGETS = ('api.anthropic.com', 'http-intake.logs.us5.datadoghq.com',
                  'browser-intake-us5-datadoghq.com')
 
 
+DESKTOP = ('100.127.251.1', 17891)
+BROWSER_SITE = 'accounts.spotify.com'
+
+
+def connect_through_desktop(host, port=443):
+    with socket.create_connection(DESKTOP, timeout=4) as sock:
+        target = f'{host}:{port}'
+        sock.sendall(f'CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n'.encode())
+        f = sock.makefile('rb')
+        if b' 200 ' not in f.readline(4096):
+            return False
+        while f.readline(4096) not in (b'\r\n', b''):
+            pass
+        sock.sendall(b'ping')
+        return f.read(4) == b'pong'
+
+
+def no_desktop_access(source):
+    with socket.socket() as sock:
+        sock.bind((source, 0))
+        sock.settimeout(1)
+        assert sock.connect_ex(DESKTOP) != 0, 'unexpected TCP access to desktop proxy'
+
+
 def server():
     with socket.create_server(('127.0.0.1', 1080)) as listener:
         listener.settimeout(60)
-        for host in SOCKS_TARGETS:
+        for host in (*SOCKS_TARGETS, BROWSER_SITE):
             s, _ = listener.accept()
             with s:
                 s.settimeout(5)
@@ -85,6 +109,14 @@ def client():
     print('Private and public TCP/UDP DNS OK', flush=True)
     for host in SOCKS_TARGETS:
         assert request(dns(host)) == b'pong'
+    no_desktop_access('10.29.8.3')
+    # При нарушении ограничений лишний запрос сломает и проверку SOCKS5.
+    for host, port in [('claude.ai', 8080), ('localhost', 443), ('127.0.0.1', 443)]:
+        try:
+            assert not connect_through_desktop(host, port)
+        except OSError:
+            pass
+    assert connect_through_desktop(BROWSER_SITE)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
         udp.sendto(b'udp', (dns('claude.ai'), 443))
     with socket.socket() as other:
@@ -104,7 +136,13 @@ if __name__ == '__main__':
         server()
     elif mode == 'client':
         client()
+    elif mode == 'closed':
+        no_desktop_access('10.29.8.2')
     elif mode == 'failed':
+        try:
+            assert not connect_through_desktop(BROWSER_SITE)
+        except OSError:
+            pass
         blocked(dns('api.anthropic.com'))
     elif mode == 'stopped':
         try:

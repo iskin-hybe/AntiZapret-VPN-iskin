@@ -82,9 +82,17 @@ def choose():
         print('Неизвестный клиент:', ', '.join(sorted(names - clients.keys())))
 
 
-def render(proxy, text):
+def desktop_enabled():
+    if not CONFIG.exists():
+        return False
+    return any(item.get('tag') == 'desktop' for item in json.loads(CONFIG.read_text())['inbounds'])
+
+
+def render(proxy, text, desktop=None):
+    if desktop is None:
+        desktop = desktop_enabled()
     names = domains(text)
-    data = json.dumps(configuration(proxy, names), indent=2) + '\n'
+    data = json.dumps(configuration(proxy, names, desktop), indent=2) + '\n'
     with tempfile.NamedTemporaryFile('w', suffix='.json', dir=STATE) as candidate:
         candidate.write(data)
         candidate.flush()
@@ -97,7 +105,7 @@ def render(proxy, text):
 def sync(names):
     clients = peers()
     names = names & clients.keys()
-    rules = firewall([clients[name] for name in names])
+    rules = firewall([clients[name] for name in names], desktop_enabled())
     run('nft', '-c', '-f', '-', input=rules, text=True)
     write(GUARD, rules)
     system('reload-or-restart', FIREWALL)
@@ -109,7 +117,7 @@ def refresh():
     print('Профили обновлены. Импортируйте изменённые профили заново.')
 
 
-def enable():
+def enable(desktop=None):
     if not MANAGED.exists():
         if ((STATE.exists() and any(STATE.iterdir())) or CACHE.exists()
                 or (KNOT / 'claude-private.lua').exists() or any(p.exists() for p in FILES)):
@@ -121,7 +129,7 @@ def enable():
     names = choose()
     if not BINARY.exists():
         release.install()
-    render(proxy, (DOMAINS if DOMAINS.exists() else HERE / 'domains.txt').read_text())
+    render(proxy, (DOMAINS if DOMAINS.exists() else HERE / 'domains.txt').read_text(), desktop)
     write(SCRIPT, (HERE / SCRIPT.name).read_text(), 0o700)
     for target, source in FILES.items():
         write(target, (HERE / source).read_text(), 0o644)
@@ -200,12 +208,30 @@ def probe(location):
         print('SOCKS5 доступен, HTTPS-запрос выполнен.')
 
 
+def set_desktop(enabled):
+    # При отключении сначала перекрываем доступ. При включении listener
+    # остаётся на loopback, пока правила не разрешат DNAT.
+    previous = desktop_enabled()
+    try:
+        render(saved_proxy(), DOMAINS.read_text(), enabled)
+        sync(selected())
+        system('restart', PROXY)
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        render(saved_proxy(), DOMAINS.read_text(), previous)
+        sync(selected())
+        system('restart', PROXY)
+        raise
+    print('Вход Claude Desktop', 'включён (100.127.251.1:17891)' if enabled else 'отключён')
+
+
 def menu():
     print('sing-box:', 'включён' if ENABLED.exists() else 'отключён')
     print('1 Включить / настроить    2 Отключить       3 Реквизиты SOCKS5\n'
           '4 Проверить SOCKS5        5 IP и страна     6 Домены\n'
           '7 Выбрать клиентов        8 Службы          9 Диагностика\n'
           '10 Обновить sing-box      11 Удалить        Enter Выход')
+    if ENABLED.exists() and MANAGED.exists():
+        print('12 Вход для Claude Desktop через VPN —', 'включён' if desktop_enabled() else 'отключён')
     op = input('Выбор: ').strip()
     if not op:
         return
@@ -236,6 +262,13 @@ def menu():
         run(BINARY, 'check', '-c', CONFIG)
         run('nft', 'list', 'table', 'ip', 'az_claude_guard')
         run('journalctl', '--no-pager', '-n', '30', *['-u' + unit for unit in SERVICES])
+    elif op == '12':
+        print('Разрешает выбранным клиентам HTTP-прокси на порты 80/443 для любых сайтов.')
+        choice = input('Включить вход для Claude Desktop? [y/n, Enter — оставить]: ').strip()
+        if choice in ('y', 'n'):
+            set_desktop(choice == 'y')
+        elif choice:
+            raise ValueError('Ожидается y или n')
     elif op == '10':
         release.install(latest=True)
         system('restart', PROXY)
@@ -244,12 +277,12 @@ def menu():
 def main(args):
     with open('/run/az-claude.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if args not in (['menu'], ['enable']) and not MANAGED.exists():
+        if args not in (['menu'], ['enable'], ['enable', 'y'], ['enable', 'n']) and not MANAGED.exists():
             raise ValueError('Установка не управляется AntiZapret')
         if args == ['menu']:
             menu()
-        elif args == ['enable']:
-            enable()
+        elif args in (['enable'], ['enable', 'y'], ['enable', 'n']):
+            enable(None if len(args) == 1 else args[1] == 'y')
         elif args == ['disable'] and ENABLED.exists():
             disable()
         elif args == ['apply'] and ENABLED.exists():

@@ -47,6 +47,46 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(proxy['domain_resolver']['server'], 'local')
         self.assertNotIn('domain_resolver', settings.outbound('192.0.2.1', 1080, 'test', secret))
 
+    def test_desktop_is_opt_in(self):
+        proxy = settings.outbound('localhost', 1080, 'u', 'p')
+        for enabled in (False, True):
+            config = settings.configuration(proxy, ['claude.ai'], enabled)
+            items = [i for i in config['inbounds'] if i['tag'] == 'desktop']
+            self.assertEqual(len(items), int(enabled))
+            self.assertEqual(config['outbounds'], [proxy])
+            rules = [r for r in config['route']['rules'] if r.get('inbound') == 'desktop']
+            guard = settings.firewall(['10.29.8.2'], enabled)
+            active = [line for line in guard.splitlines() if not line.strip().startswith('#')]
+            self.assertEqual(any('dnat to 127.6.6.7' in line for line in active), enabled)
+            if enabled:
+                self.assertEqual(items[0]['listen'], '127.6.6.7')
+                self.assertEqual(items[0]['listen_port'], 17891)
+                self.assertEqual(rules[-2]['port'], [80, 443])
+                self.assertEqual(rules[-1]['action'], 'reject')
+                self.assertTrue(all('ip saddr @private_clients' in line for line in active
+                                    if '17891' in line and 'drop' not in line))
+            else:
+                self.assertFalse(rules)
+
+    def test_failed_toggle_restores_previous_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proxy = settings.outbound('localhost', 1080, 'u', 'p')
+            with patch.multiple(manage, STATE=root, CONFIG=root / 'config.json', KNOT=root,
+                                CLIENTS=root / 'clients.txt', DOMAINS=root / 'domains.txt',
+                                GUARD=root / 'guard.nft'), patch.object(manage, 'run'), \
+                 patch.object(manage, 'peers', return_value={'alice': '10.29.8.2'}), \
+                 patch.object(manage, 'system') as system:
+                manage.render(proxy, 'claude.ai')
+                manage.sync({'alice'})
+                previous = manage.GUARD.read_text()
+                system.side_effect = [None, subprocess.CalledProcessError(1, 'restart'), None, None]
+                with self.assertRaises(subprocess.CalledProcessError):
+                    manage.set_desktop(True)
+                self.assertFalse(manage.desktop_enabled())
+                self.assertEqual(manage.GUARD.read_text(), previous)
+                self.assertEqual(manage.saved_proxy(), proxy)
+
     def test_bad_digest_preserves_binary(self):
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / 'sing-box'

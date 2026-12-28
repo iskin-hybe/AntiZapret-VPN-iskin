@@ -54,9 +54,12 @@ def peers():
     return result
 
 
-def firewall(addresses):
+def firewall(addresses, desktop=False):
     elements = 'elements = { ' + ', '.join(sorted(addresses)) + ' }' if addresses else ''
-    return (HERE / 'guard.nft').read_text().replace('#CLIENTS', elements)
+    rules = (HERE / 'guard.nft').read_text().replace('#CLIENTS', elements)
+    if desktop:
+        rules = rules.replace('#DESKTOP ', '')
+    return rules
 
 
 def policy(names):
@@ -73,8 +76,8 @@ end, zones))
 """
 
 
-def configuration(proxy, names):
-    return {
+def configuration(proxy, names, desktop=False):
+    config = {
         'log': {'level': 'warn'},
         'dns': {
             'servers': [
@@ -102,6 +105,21 @@ def configuration(proxy, names):
         },
         'experimental': {'cache_file': {'enabled': True, 'store_fakeip': True}},
     }
+
+    if desktop:
+        # DNAT только из разрешённых WG-профилей. Адрес прокси в сети
+        # FakeIP использует отдельный порт, не занимая адрес у DNS.
+        config['inbounds'].append({
+            'type': 'http', 'tag': 'desktop', 'listen': '127.6.6.7', 'listen_port': 17891,
+        })
+        config['route']['rules'][1:1] = [
+            {'inbound': 'desktop', 'ip_is_private': True, 'action': 'reject'},
+            {'inbound': 'desktop', 'domain_suffix': ['localhost', 'local', 'home.arpa'],
+             'action': 'reject'},
+            {'inbound': 'desktop', 'port': [80, 443], 'action': 'route', 'outbound': 'proxy'},
+            {'inbound': 'desktop', 'action': 'reject'},
+        ]
+    return config
 
 
 def outbound(address, port, user, password):
