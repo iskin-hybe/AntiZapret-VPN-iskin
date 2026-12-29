@@ -26,14 +26,41 @@ def dns(name, private=True, tcp=False, kind=1):
     return socket.inet_ntoa(data[-4:])
 
 
-SOCKS_TARGETS = ('api.anthropic.com', 'http-intake.logs.us5.datadoghq.com',
-                 'browser-intake-us5-datadoghq.com')
+CORE = ('claude.ai', 'api.anthropic.com', 'downloads.claude.ai', 'auth.claude.com',
+        'mcp-proxy.anthropic.com')
+DATADOG = ('http-intake.logs.us5.datadoghq.com', 'browser-intake-us5-datadoghq.com')
+SOCKS_TARGETS = CORE + DATADOG
 
 
-def server():
+DESKTOP = ('100.127.251.1', 17891)
+BROWSER_SITE = 'accounts.spotify.com'
+
+
+def connect_through_desktop(host, port=443):
+    with socket.create_connection(DESKTOP, timeout=4) as sock:
+        target = f'{host}:{port}'
+        sock.sendall(f'CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n'.encode())
+        f = sock.makefile('rb')
+        if b' 200 ' not in f.readline(4096):
+            return False
+        while f.readline(4096) not in (b'\r\n', b''):
+            pass
+        sock.sendall(b'ping')
+        return f.read(4) == b'pong'
+
+
+def no_desktop_access(source):
+    with socket.socket() as sock:
+        sock.bind((source, 0))
+        sock.settimeout(1)
+        assert sock.connect_ex(DESKTOP) != 0, 'unexpected TCP access to desktop proxy'
+
+
+def server(filtered=False):
     with socket.create_server(('127.0.0.1', 1080)) as listener:
         listener.settimeout(60)
-        for host in SOCKS_TARGETS:
+        allowed = CORE if filtered else SOCKS_TARGETS
+        for host in (*allowed, *allowed, BROWSER_SITE):
             s, _ = listener.accept()
             with s:
                 s.settimeout(5)
@@ -67,7 +94,7 @@ def blocked(ip):
         pass
 
 
-def client():
+def client(filtered=False):
     names = Path('/root/claude-proxy/domains.txt').read_text().split() + [
         'api.anthropic.com', 'js.hcaptcha.com', 'api.hcaptcha.com',
         *[s + '.withpersona.com' for s in ('app', 'cdn', 'docs', 'inquiry', 'miniapp',
@@ -83,8 +110,29 @@ def client():
         for qtype in (64, 65):
             assert not dns('claude.ai', tcp=tcp, kind=qtype)
     print('Private and public TCP/UDP DNS OK', flush=True)
-    for host in SOCKS_TARGETS:
+    # Проверяем отказ при работающем SOCKS5. Любая утечка в SOCKS5
+    # приведёт к несовпадению ожидаемого домена на стороне server().
+    if filtered:
+        for host in DATADOG:
+            blocked(dns(host))
+            try:
+                assert not connect_through_desktop(host)
+            except OSError:
+                pass
+    allowed = CORE if filtered else SOCKS_TARGETS
+    for host in allowed:
         assert request(dns(host)) == b'pong'
+    for host in allowed:
+        assert connect_through_desktop(host)
+    print('Transparent and CONNECT OK, Datadog blocked:', filtered, flush=True)
+    no_desktop_access('10.29.8.3')
+    # При нарушении ограничений лишний запрос сломает и проверку SOCKS5.
+    for host, port in [('claude.ai', 8080), ('localhost', 443), ('127.0.0.1', 443)]:
+        try:
+            assert not connect_through_desktop(host, port)
+        except OSError:
+            pass
+    assert connect_through_desktop(BROWSER_SITE)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
         udp.sendto(b'udp', (dns('claude.ai'), 443))
     with socket.socket() as other:
@@ -100,11 +148,17 @@ def client():
 
 if __name__ == '__main__':
     mode = sys.argv[1]
-    if mode == 'server':
-        server()
-    elif mode == 'client':
-        client()
+    if mode in ('server', 'server-filtered'):
+        server(mode == 'server-filtered')
+    elif mode in ('client', 'client-filtered'):
+        client(mode == 'client-filtered')
+    elif mode == 'closed':
+        no_desktop_access('10.29.8.2')
     elif mode == 'failed':
+        try:
+            assert not connect_through_desktop(BROWSER_SITE)
+        except OSError:
+            pass
         blocked(dns('api.anthropic.com'))
     elif mode == 'stopped':
         try:

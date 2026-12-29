@@ -51,6 +51,8 @@ import manage, shutil
 manage.credentials = lambda: manage.outbound("localhost", 1080, "user", "test")
 manage.release.install = lambda: shutil.copy("/sing-box", manage.BINARY)
 manage.main(["enable"])'
+ip netns exec client python3 "$testdir/private_network.py" closed
+printf '12\ny\n' | ./client.sh 10
 nft list hooks || true
 python3 "$testdir/private_network.py" server &
 pid=$!
@@ -58,6 +60,13 @@ sleep 1
 ip netns exec client python3 "$testdir/private_network.py" client
 wait "$pid"
 ip netns exec client python3 "$testdir/private_network.py" failed
+printf '13\ny\n' | ./client.sh 10
+python3 "$testdir/private_network.py" server-filtered &
+pid=$!
+sleep 1
+ip netns exec client python3 "$testdir/private_network.py" client-filtered
+wait "$pid"
+printf '13\nn\n' | ./client.sh 10
 systemctl stop az-claude-proxy
 ip netns exec client python3 "$testdir/private_network.py" stopped
 nft list table ip az_claude_guard
@@ -76,6 +85,10 @@ echo | python3 private-proxy/manage.py enable
 sha256sum -c /expected
 printf '6\n+extra.example\n-claude.app\n\n' | ./client.sh 10
 grep -q extra.example /etc/knot-resolver/claude-private.lua
+grep -q '"tag": "desktop"' /root/claude-proxy/config.json
+printf '12\nn\n' | ./client.sh 10
+ip netns exec client python3 "$testdir/private_network.py" closed
+if iptables -S INPUT | grep -q az_claude_desktop; then exit 1; fi
 if grep -q claude.app /root/claude-proxy/config.json; then exit 1; fi
 for dir in wireguard amneziawg; do
     grep -Fq '100.127.251.0/25, 100.127.251.128/25' client/$dir/antizapret/*alice*192.0.2.11*
