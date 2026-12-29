@@ -60,6 +60,13 @@ sleep 1
 ip netns exec client python3 "$testdir/private_network.py" client
 wait "$pid"
 ip netns exec client python3 "$testdir/private_network.py" failed
+printf '13\ny\n' | ./client.sh 10
+python3 "$testdir/private_network.py" server-filtered &
+pid=$!
+sleep 1
+ip netns exec client python3 "$testdir/private_network.py" client-filtered
+wait "$pid"
+printf '13\nn\n' | ./client.sh 10
 systemctl stop az-claude-proxy
 ip netns exec client python3 "$testdir/private_network.py" stopped
 nft list table ip az_claude_guard

@@ -87,6 +87,38 @@ class ConfigTest(unittest.TestCase):
                 self.assertEqual(manage.GUARD.read_text(), previous)
                 self.assertEqual(manage.saved_proxy(), proxy)
 
+    def test_datadog_filter_preserves_domain_edits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proxy = settings.outbound('localhost', 1080, 'u', 'p')
+            with patch.multiple(manage, STATE=root, CONFIG=root / 'config.json', KNOT=root,
+                                DOMAINS=root / 'domains.txt'), patch.object(manage, 'run'), \
+                 patch.object(manage, 'system') as system, patch('builtins.print'):
+                manage.render(proxy, 'claude.ai', desktop=True)
+                self.assertFalse(manage.datadog_blocked())
+                manage.set_datadog_block(True)
+                manage.render(proxy, 'claude.ai\nexample.org')
+                self.assertTrue(manage.datadog_blocked())
+                config = json.loads(manage.CONFIG.read_text())
+                self.assertEqual(config['route']['rules'][1],
+                                 {'domain': list(settings.DATADOG_US5), 'action': 'reject'})
+                for host in settings.DATADOG_US5:
+                    self.assertIn(host, config['dns']['rules'][0]['domain_suffix'])
+                    self.assertIn(host, (root / 'claude-private.lua').read_text())
+                    self.assertNotIn(host, manage.DOMAINS.read_text())
+                system.side_effect = [subprocess.CalledProcessError(1, 'restart'), None]
+                with self.assertRaises(subprocess.CalledProcessError):
+                    manage.set_datadog_block(False)
+                self.assertTrue(manage.datadog_blocked())
+                system.side_effect = None
+                manage.set_datadog_block(False)
+                self.assertFalse(manage.datadog_blocked())
+                self.assertTrue(manage.desktop_enabled())
+                self.assertEqual(manage.saved_proxy(), proxy)
+                self.assertEqual(manage.DOMAINS.read_text(), 'claude.ai\nexample.org')
+                self.assertNotIn('datadoghq', manage.CONFIG.read_text())
+                self.assertNotIn('datadoghq', (root / 'claude-private.lua').read_text())
+
     def test_bad_digest_preserves_binary(self):
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / 'sing-box'

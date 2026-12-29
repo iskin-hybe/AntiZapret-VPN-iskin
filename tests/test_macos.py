@@ -52,6 +52,10 @@ mock_route() {
 }
 mock_dscacheutil() {
     [[ "$CASE" == empty ]] && return 0
+    if [[ "$CASE" == stray && "$5" == browser-intake-us5-datadoghq.com ]]; then
+        echo 'ip_address: 192.0.2.2'
+        return
+    fi
     echo 'ipv6_address: 2001:db8::1'
     echo 'ip_address: 100.127.251.20'
     if [[ "$CASE" == mixed && "$5" == api.anthropic.com ]]; then echo 'ip_address: 192.0.2.1'; fi
@@ -98,6 +102,43 @@ mock_codesign() { return 0; }
         self.assertIn('--interface utun4', probe)
         self.assertIn('--proxy http://100.127.251.1:17891', probe)
         self.assertNotIn('ipinfo', probe)
+        self.assertNotIn('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1', args)
+
+    def test_private_install_and_launch(self):
+        result = self.launcher('--install-private')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        installer = self.home / 'Applications/Claude VPN.app/test.applescript'
+        self.assertIn(' --launch-private"', installer.read_text())
+        result = self.launcher('--launch-private')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = (self.home / 'launched').read_text().splitlines()
+        for arg in ('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1', 'DISABLE_TELEMETRY=1',
+                    'DISABLE_ERROR_REPORTING=1', 'https_proxy=http://100.127.251.1:17891',
+                    'http_proxy=http://100.127.251.1:17891'):
+            self.assertIn(arg, args)
+        self.assertNotIn('datadog', (self.home / 'probe').read_text())
+        self.assertFalse((self.home / '.claude').exists())
+
+    def test_private_refuses_outside_datadog_address(self):
+        result = self.launcher('--launch-private', 'stray')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('browser-intake-us5-datadoghq.com', result.stderr)
+        self.assertFalse((self.home / 'launched').exists())
+        self.assertFalse((self.home / 'probe').exists())
+
+    def test_channel_check(self):
+        result = self.launcher('--check-routes')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        requests = (self.home / 'probe').read_text().splitlines()
+        self.assertEqual(len(requests), 5)
+        for req in requests:
+            self.assertIn('--proxy http://100.127.251.1:17891', req)
+            self.assertIn('--head', req)
+            self.assertNotIn('datadog', req)
+        self.assertIn('browser-intake-us5-datadoghq.com', result.stdout)
+        for case in ('dead', 'lost', 'stray', 'mixed', 'direct'):
+            self.assertNotEqual(self.launcher('--check-routes', case).returncode, 0)
+        self.assertFalse((self.home / 'launched').exists())
 
     def test_country_and_check_never_launch(self):
         self.assertEqual(self.launcher('--check').returncode, 0)

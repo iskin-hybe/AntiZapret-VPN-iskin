@@ -76,7 +76,14 @@ end, zones))
 """
 
 
-def configuration(proxy, names, desktop=False):
+DATADOG_US5 = ('http-intake.logs.us5.datadoghq.com', 'browser-intake-us5-datadoghq.com')
+
+
+def configuration(proxy, names, desktop=False, block_datadog=False):
+    if block_datadog:
+        # Даже при своём списке DNS должен возвращать FakeIP, иначе приложение
+        # сможет получить реальный адрес и не попасть в прозрачный вход.
+        names = sorted(set(names).union(DATADOG_US5))
     config = {
         'log': {'level': 'warn'},
         'dns': {
@@ -119,6 +126,9 @@ def configuration(proxy, names, desktop=False):
             {'inbound': 'desktop', 'port': [80, 443], 'action': 'route', 'outbound': 'proxy'},
             {'inbound': 'desktop', 'action': 'reject'},
         ]
+    if block_datadog:
+        # Общий запрет перед разрешениями обоих входов. Только точные имена.
+        config['route']['rules'].insert(1, {'domain': list(DATADOG_US5), 'action': 'reject'})
     return config
 
 

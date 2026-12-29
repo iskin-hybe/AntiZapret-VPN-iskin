@@ -26,8 +26,10 @@ def dns(name, private=True, tcp=False, kind=1):
     return socket.inet_ntoa(data[-4:])
 
 
-SOCKS_TARGETS = ('api.anthropic.com', 'http-intake.logs.us5.datadoghq.com',
-                 'browser-intake-us5-datadoghq.com')
+CORE = ('claude.ai', 'api.anthropic.com', 'downloads.claude.ai', 'auth.claude.com',
+        'mcp-proxy.anthropic.com')
+DATADOG = ('http-intake.logs.us5.datadoghq.com', 'browser-intake-us5-datadoghq.com')
+SOCKS_TARGETS = CORE + DATADOG
 
 
 DESKTOP = ('100.127.251.1', 17891)
@@ -54,10 +56,11 @@ def no_desktop_access(source):
         assert sock.connect_ex(DESKTOP) != 0, 'unexpected TCP access to desktop proxy'
 
 
-def server():
+def server(filtered=False):
     with socket.create_server(('127.0.0.1', 1080)) as listener:
         listener.settimeout(60)
-        for host in (*SOCKS_TARGETS, BROWSER_SITE):
+        allowed = CORE if filtered else SOCKS_TARGETS
+        for host in (*allowed, *allowed, BROWSER_SITE):
             s, _ = listener.accept()
             with s:
                 s.settimeout(5)
@@ -91,7 +94,7 @@ def blocked(ip):
         pass
 
 
-def client():
+def client(filtered=False):
     names = Path('/root/claude-proxy/domains.txt').read_text().split() + [
         'api.anthropic.com', 'js.hcaptcha.com', 'api.hcaptcha.com',
         *[s + '.withpersona.com' for s in ('app', 'cdn', 'docs', 'inquiry', 'miniapp',
@@ -107,8 +110,21 @@ def client():
         for qtype in (64, 65):
             assert not dns('claude.ai', tcp=tcp, kind=qtype)
     print('Private and public TCP/UDP DNS OK', flush=True)
-    for host in SOCKS_TARGETS:
+    # Проверяем отказ при работающем SOCKS5. Любая утечка в SOCKS5
+    # приведёт к несовпадению ожидаемого домена на стороне server().
+    if filtered:
+        for host in DATADOG:
+            blocked(dns(host))
+            try:
+                assert not connect_through_desktop(host)
+            except OSError:
+                pass
+    allowed = CORE if filtered else SOCKS_TARGETS
+    for host in allowed:
         assert request(dns(host)) == b'pong'
+    for host in allowed:
+        assert connect_through_desktop(host)
+    print('Transparent and CONNECT OK, Datadog blocked:', filtered, flush=True)
     no_desktop_access('10.29.8.3')
     # При нарушении ограничений лишний запрос сломает и проверку SOCKS5.
     for host, port in [('claude.ai', 8080), ('localhost', 443), ('127.0.0.1', 443)]:
@@ -132,10 +148,10 @@ def client():
 
 if __name__ == '__main__':
     mode = sys.argv[1]
-    if mode == 'server':
-        server()
-    elif mode == 'client':
-        client()
+    if mode in ('server', 'server-filtered'):
+        server(mode == 'server-filtered')
+    elif mode in ('client', 'client-filtered'):
+        client(mode == 'client-filtered')
     elif mode == 'closed':
         no_desktop_access('10.29.8.2')
     elif mode == 'failed':
