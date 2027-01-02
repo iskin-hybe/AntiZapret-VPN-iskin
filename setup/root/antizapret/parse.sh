@@ -3,6 +3,10 @@ set -e
 export LC_ALL=C
 shopt -s nullglob
 
+###
+sed -i 's/^WARP_MTU=.*/WARP_MTU=1280/' /root/antizapret/setup
+###
+
 # Обработка ошибок
 handle_error() {
 	echo "$(lsb_release -ds) $(uname -r) $(date --iso-8601=seconds)"
@@ -235,7 +239,7 @@ if [[ -n "$DO_HOST" ]]; then
 
 	# Удаляем спам домены
 	if [[ "$CLEAR_HOSTS" == 'y' ]]; then
-		grep -Evi '[ck]a+[szc3]+[iley1]+n+[0-9o]|[vw][uy]+[l1]+[kc]a+n|[vw]a+[vw]+a+d+a|x-*bet|most-*bet|leon-*bet|rio-*bet|mel-*bet|ramen-*bet|marathon-*bet|max-*bet|bet-*win|gg-*bet|spin-*bet|banzai-*bet|1iks-*bet|x-*slot|sloto-*zal|max-*slot|bk-*leon|gold-*fishka|play-*fortuna|dragon-*money|poker-*dom|1-*win|crypto-*bos|free-*spin|fair-*spin|no-*deposit|igrovye|avtomaty|bookmaker|slottica|sykaaa|admiral-*x|x-*admiral|pin-*up|pari-*match|betting|partypoker|jackpot|bonus|azino[0-9-]|888-*starz|zooma[0-9-]|zenit-*bet|eldorado|slots|vodka|new-?retro|platinum|igrat|flagman|arkada|vpn|proxy|diplom|attestat|kupit|pra[vw]a|svidetelstv[ao]|armada|spra[vw]k[ai]|black-*sprut|zooma|^1[^0-9]{5}\.' temp/include-hosts.txt | sort -u > temp/include-hosts2.txt
+		grep -Evi '[ck]a+[szc3]+[iley1]+n+[0-9o]|[vw][uy]+[l1]+[kc]a+n|[vw]a+[vw]+a+d+a|x-*bet|most-*bet|leon-*bet|rio-*bet|mel-*bet|ramen-*bet|marathon-*bet|max-*bet|bet-*win|gg-*bet|spin-*bet|banzai-*bet|1iks-*bet|x-*slot|sloto-*zal|max-*slot|bk-*leon|gold-*fishka|play-*fortuna|dragon-*money|poker-*dom|1-*win|crypto-*bos|free-*spin|fair-*spin|no-*deposit|igrovye|avtomaty|bookmaker|slottica|sykaaa|admiral-*x|x-*admiral|pin-*up|pari-*match|betting|partypoker|jackpot|bonus|azino[0-9-]|888-*starz|zooma[0-9-]|zenit-*bet|eldorado|slots|vodka[0-9-]|new-?retro|platinum|igrat|flagman|arkada|vpn|proxy|diplom|attestat|kupit|pra[vw]a|svidetelstv[ao]|armada|spra[vw]k[ai]|black-*sprut|zooma|^1[^0-9]{5}\.' temp/include-hosts.txt | sort -u > temp/include-hosts2.txt
 	else
 		sort -u temp/include-hosts.txt > temp/include-hosts2.txt
 	fi
@@ -345,24 +349,21 @@ if [[ "$RECONNECT_WARP" == 'y' && $(cut -d. -f1 /proc/uptime) -gt 60 ]]; then
 	ANTIZAPRET_WARP_INTERFACE=warp-antizapret
 	ANTIZAPRET_WARP_PATH="/etc/wireguard/$ANTIZAPRET_WARP_INTERFACE.conf"
 	if [[ -f $ANTIZAPRET_WARP_PATH ]]; then
-		wg-quick down $ANTIZAPRET_WARP_INTERFACE 2>/dev/null && wg-quick up $ANTIZAPRET_WARP_INTERFACE 2>/dev/null
-		echo "Reconnect $ANTIZAPRET_WARP_INTERFACE"
+		wg-quick down $ANTIZAPRET_WARP_INTERFACE 2>/dev/null && wg-quick up $ANTIZAPRET_WARP_INTERFACE 2>/dev/null && echo "Reconnect $ANTIZAPRET_WARP_INTERFACE"
 	fi
 
 	# WARP VPN
 	VPN_WARP_INTERFACE=warp-vpn
 	VPN_WARP_PATH="/etc/wireguard/$VPN_WARP_INTERFACE.conf"
 	if [[ -f $VPN_WARP_PATH ]]; then
-		wg-quick down $VPN_WARP_INTERFACE 2>/dev/null && wg-quick up $VPN_WARP_INTERFACE 2>/dev/null
-		echo "Reconnect $VPN_WARP_INTERFACE"
+		wg-quick down $VPN_WARP_INTERFACE 2>/dev/null && wg-quick up $VPN_WARP_INTERFACE 2>/dev/null && echo "Reconnect $VPN_WARP_INTERFACE"
 	fi
 
 	# WARP DNS
 	DNS_WARP_INTERFACE=warp-dns
 	DNS_WARP_PATH="/etc/wireguard/$DNS_WARP_INTERFACE.conf"
 	if [[ -f $DNS_WARP_PATH ]]; then
-		wg-quick down $DNS_WARP_INTERFACE 2>/dev/null && wg-quick up $DNS_WARP_INTERFACE 2>/dev/null
-		echo "Reconnect $DNS_WARP_INTERFACE"
+		wg-quick down $DNS_WARP_INTERFACE 2>/dev/null && wg-quick up $DNS_WARP_INTERFACE 2>/dev/null && echo "Reconnect $DNS_WARP_INTERFACE"
 	fi
 fi
 

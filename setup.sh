@@ -115,15 +115,16 @@ MTU=$((DEFAULT_MTU - 60))
 
 # Спрашиваем о настройках
 echo "Detected server path MTU: $DEFAULT_MTU"
-echo "Recommended OpenVPN/WireGuard/WARP path MTU is $MTU"
 echo
+echo "Recommended OpenVPN/WireGuard path MTU is $MTU"
 read -rp 'OpenVPN/WireGuard path MTU [1280-1420]: ' -e -i "$MTU" MTU
 until [[ "$MTU" =~ ^[0-9]+$ ]] && (( MTU >= 1280 && MTU <= 1420 )); do
 	read -rp 'OpenVPN/WireGuard path MTU [1280-1420]: ' -e -i "$MTU" MTU
 done
 echo
+echo "Recommended WARP path MTU is 1280"
 until [[ "$WARP_MTU" =~ ^[0-9]+$ ]] && (( WARP_MTU >= 1280 && WARP_MTU <= 1420 )); do
-	read -rp 'Cloudflare WARP path MTU [1280-1420]: ' -e -i "$MTU" WARP_MTU
+	read -rp 'Cloudflare WARP path MTU [1280-1420]: ' -e -i 1280 WARP_MTU
 done
 echo
 until [[ "$OPENVPN_UDP_ENABLE" =~ (y|n) ]]; do
@@ -181,21 +182,21 @@ until [[ -z "$WARP_ENDPOINT" || "$WARP_ENDPOINT" =~ ^[^:]+:[0-9]+$ ]]; do
 done
 echo
 echo -e 'Choose DNS resolvers for \e[1;32mAntiZapret VPN\e[0m (antizapret-*):'
-echo '    1) MSK-IX+NSDI      - DNS resolvers optimized for users located in Russia, recommended by default'
-echo '       +BI.ZONE+TransTeleCom'
-echo '       +Cloudflare+Quad9'
-echo '       +ControlD+UltraDNS'
-echo '    2) Cloudflare+Quad9  - Use if default choice fails to resolve domains'
+echo '    1) Split DNS        - optimized for users located in Russia, recommended by default'
+echo '       Unblocked domains: MSK-IX+NSDI+BI.ZONE+TransTeleCom+RTComm'
+echo '       Blocked domains:   Cloudflare+Quad9+ControlD+UltraDNS'
+echo '    2) Cloudflare+Quad9 - Use if default choice fails to resolve domains'
 echo '       +ControlD+UltraDNS'
 echo '    3) Yandex *         - Use if previous choice fails to resolve domains'
 echo '    4) Google *         - Use if previous choice fails to resolve domains'
 echo '    5) AdGuard *        - Use for blocking ads, trackers, malware and phishing websites'
 echo '    6) GeoHide **       - More details: https://geohide.ru'
+echo '    7) Dagami **        - More details: https://dagami.ru'
 echo '  * - DNS resolvers support EDNS Client Subnet'
 echo ' ** - Enable additional proxying and hide this server IP on some internet resources'
 echo '      Use only if this server is geolocated in Russia or problems accessing some internet resources'
-until [[ "$ANTIZAPRET_DNS" =~ ^[1-6]$ ]]; do
-	read -rp 'DNS choice [1-6]: ' -e -i 1 ANTIZAPRET_DNS
+until [[ "$ANTIZAPRET_DNS" =~ ^[1-7]$ ]]; do
+	read -rp 'DNS choice [1-7]: ' -e -i 1 ANTIZAPRET_DNS
 done
 echo
 echo -e 'Choose DNS resolvers for \e[1;32mfull VPN\e[0m (vpn-*):'
@@ -717,7 +718,6 @@ if [[ "$OPENVPN_LOG" == 'y' ]]; then
 fi
 
 # Изменяем поведение Knot Resolver
-sed -i '/function policy\.PASS(state, _)/,/^end$/s/return state/return nil/' /usr/lib/knot-resolver/kres_modules/policy.lua
 sed -i -z -E 's/policy\.DENY_MSG\([^)]*kres\.extended_error\.NOTSUP[^)]*\)/policy.DENY/g' /usr/lib/knot-resolver/kres_modules/policy.lua
 
 # Загружаем и создаем списки исключений

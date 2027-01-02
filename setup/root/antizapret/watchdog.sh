@@ -10,9 +10,9 @@ for WARP_INTERFACE in $(wg show interfaces 2>/dev/null); do
 	(
 		while true; do
 			if ! ping -I "$WARP_INTERFACE" -c 5 -i 1 -W 1 1.1.1.1 &>/dev/null; then
-				echo "Restarting $WARP_INTERFACE..."
-				wg-quick down "$WARP_INTERFACE" 2>/dev/null && wg-quick up "$WARP_INTERFACE" 2>/dev/null
-				echo "Restarted $WARP_INTERFACE"
+				wg-quick down "$WARP_INTERFACE" 2>/dev/null
+				wg-quick up "$WARP_INTERFACE" 2>/dev/null
+				echo "Reconnect $WARP_INTERFACE"
 			fi
 			sleep 2
 		done
